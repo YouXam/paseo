@@ -139,6 +139,8 @@ export function prepareMarkdownSource(
     commandNames?: ReadonlySet<string>;
     /** Regex source for forge references such as `#12`; see `@/git/forge-shorthand`. */
     forgeReferencePattern?: string;
+    /** The engine parses `$` math; keep math source literal and let CJK prose touch it. */
+    latexMath?: boolean;
   } = {},
 ) {
   source = normalizeMarkdownHtml(source);
@@ -162,7 +164,8 @@ export function prepareMarkdownSource(
     !/^[\t >]*[^\t >\r\n][^\r\n]*(?:\r\n|\r|\n)[^\r\n]+(?:\r\n|\r|\n)(?=[\t >:|-]*\|)[\t >|]*:?-[-\t :|]*$/m.test(
       source,
     ) &&
-    !(workspaceRoot && source.includes("]("))
+    !(workspaceRoot && source.includes("](")) &&
+    !(options.latexMath && source.includes("$"))
   ) {
     return { images, ...metadata, render: () => source };
   }
@@ -273,12 +276,9 @@ export function prepareMarkdownSource(
         return;
       }
       if (node.type === "text") {
-        const text = source
-          .slice(start, end)
-          .replace(/(?<!\\)&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/g, (entity) =>
-            decodeString(entity).replace(/[!-/:-@[-`{-~]/g, "\\$&"),
-          )
-          .replace(/(?<!\\)\|\|/g, "\\|\\|");
+        const text = options.latexMath
+          ? adaptMathProse(source, start, end)
+          : escapeProse(source.slice(start, end));
         if (text !== source.slice(start, end)) edits.push({ start, end, text });
       }
     }
@@ -316,6 +316,45 @@ export function prepareMarkdownSource(
       return result;
     },
   };
+}
+
+/** Keeps entity text and `||` literal; the engine would drop the one and read the other as a spoiler. */
+function escapeProse(text: string): string {
+  return text
+    .replace(/(?<!\\)&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/g, (entity) =>
+      decodeString(entity).replace(/[!-/:-@[-`{-~]/g, "\\$&"),
+    )
+    .replace(/(?<!\\)\|\|/g, "\\|\\|");
+}
+
+// `$$x$$`, or `$x$` without spaces just inside the dollars so `$5 and $10` stays prose.
+const MATH_SPAN = /(?<![\\$])(?:\$\$[^$]+?\$\$|\$(?![\s$])[^$]*?[^\s$\\]\$)(?!\$)/g;
+// MD4C opens math only after whitespace or punctuation and closes it only before them.
+const MATH_NEIGHBOR =
+  /[\s!-/:-@[-`{-~\u2000-\u206F\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/;
+// Chinese and Japanese prose writes `设$x$为整数`; a space lets the engine see the math there.
+const CJK_LETTER = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
+
+function adaptMathProse(source: string, start: number, end: number): string {
+  const gap = (char: string | undefined) => {
+    if (!char || MATH_NEIGHBOR.test(char)) return "";
+    if (CJK_LETTER.test(char)) return " ";
+    return null;
+  };
+  let result = "";
+  let last = start;
+  for (const match of source.slice(start, end).matchAll(MATH_SPAN)) {
+    const from = start + match.index;
+    const to = from + match[0].length;
+    const before = gap(source[from - 1]);
+    const after = gap(source[to]);
+    // Next to a Latin letter or digit the engine keeps the dollars as text, like prices.
+    if (before === null || after === null) continue;
+    // Math source stays literal: `\|\|` would become a double bar there.
+    result += escapeProse(source.slice(last, from)) + before + match[0] + after;
+    last = to;
+  }
+  return result + escapeProse(source.slice(last, end));
 }
 
 function escapeMarkdownText(text: string): string {

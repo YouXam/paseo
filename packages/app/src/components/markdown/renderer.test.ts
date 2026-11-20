@@ -149,6 +149,57 @@ describe("shared Markdown source adaptation", () => {
   });
 });
 
+describe("dollar math on web", () => {
+  const render = async (source: string) => {
+    const rendered = prepareMarkdownSource(source, undefined, { latexMath: true }).render();
+    const tree = await parseMarkdown(rendered, { hardSoftBreaks: true, latexMath: true });
+    const summarize = (node: ASTNode): string => {
+      if (node.type === "Text") return node.content ?? "";
+      const text = (node.children ?? []).map(summarize).join("");
+      if (node.type === "LatexMathInline") return `[inline:${text.trim()}]`;
+      if (node.type === "LatexMathDisplay") return `[display:${text.trim()}]`;
+      return text;
+    };
+    return { rendered, text: summarize(tree) };
+  };
+  it.each([
+    ["设 $x$ 为整数，则 $x^2 \\ge 0$。", "设 [inline:x] 为整数，则 [inline:x^2 \\ge 0]。"],
+    ["Euler: $e^{i\\pi} + 1 = 0$.", "Euler: [inline:e^{i\\pi} + 1 = 0]."],
+    ["$x^*$ and $y^*$", "[inline:x^*] and [inline:y^*]"],
+    ["Use `$x$` and $|a| \\le |b|$", "Use $x$ and [inline:|a| \\le |b|]"],
+    ["Before\n\n$$\n\\frac{1}{2}\n$$\n\nAfter", "Before[display:\\frac{1}{2}]After"],
+  ])("renders %j as math", async (source, text) => {
+    expect((await render(source)).text).toBe(text);
+  });
+  it.each([
+    "It costs $5 and $10.",
+    "It costs $5, or $10 per month",
+    "花了$5和$10",
+    "echo $HOME and $PATH",
+    "用$HOME和$PATH",
+    "Escaped \\$x\\$ stays text",
+  ])("keeps dollars in %j as text", async (source) => {
+    const { rendered, text } = await render(source);
+    expect(rendered).toBe(source);
+    expect(text).not.toContain("[inline:");
+  });
+  it("spaces CJK prose away from math so the engine opens it", async () => {
+    expect((await render("设$x$为整数，且$y$。")).text).toBe(
+      "设 [inline:x] 为整数，且 [inline:y]。",
+    );
+    expect((await render("- **粗体$\\beta$**")).text).toBe("粗体 [inline:\\beta]");
+  });
+  it("keeps math source literal while escaping prose spoilers and entities", async () => {
+    expect((await render("norm $||x||$, a || b, AT&amp;T")).text).toBe(
+      "norm [inline:||x||], a || b, AT&T",
+    );
+    expect((await render("$$\n||x||_2\n$$")).text).toBe("[display:||x||_2]");
+  });
+  it("leaves dollars alone when the engine does not parse math", () => {
+    expect(prepareMarkdownSource("设$x$为整数").render()).toBe("设$x$为整数");
+  });
+});
+
 it("preserves named and numeric entities as literal rendered text", () => {
   expect(prepareMarkdownSource("AT&amp;T &#x1F600; &#35; heading and `&amp;`").render()).toBe(
     "AT\\&T 😀 \\# heading and `&amp;`",

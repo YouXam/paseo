@@ -28,6 +28,9 @@ const urls = createAssistantImageAcquisitionCache<{ uri: string; attachment: Att
   },
 });
 
+// Native builds leave out the math engine (`enableMath: false` in package.json).
+export const MARKDOWN_LATEX_MATH = isWeb;
+
 export interface MarkdownImageContext {
   client?: Pick<DaemonClient, "readFile"> | null;
   workspaceRoot?: string;
@@ -46,6 +49,7 @@ export function useMarkdownSource(
     () =>
       prepareMarkdownSource(text, context.workspaceRoot, {
         supportsSvg: isWeb,
+        latexMath: MARKDOWN_LATEX_MATH,
         commandNames,
         forgeReferencePattern,
       }),
