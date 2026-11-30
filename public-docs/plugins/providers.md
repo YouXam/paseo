@@ -189,12 +189,7 @@ normalization, not a copy of the request.
 ## Complete the first prompt
 
 Start with message prompts. Advertise `prompt.message`, pass the content to the native agent, and
-publish the resulting lifecycle.
-
-The content is text unless you advertise more. With `prompt.image`, images arrive as `image`
-parts; without it, Paseo saves each image to a file and sends its path as text. With
-`prompt.attachment`, reviews, issues, pull requests and uploaded files arrive as structured parts;
-without it, they arrive as their text rendering, including file paths.
+publish the resulting lifecycle:
 
 ```ts
 const turnId = crypto.randomUUID();

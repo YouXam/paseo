@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { adaptPromptContent } from "./prompt-content-fallback.js";
 import { PluginSessionHistory } from "./plugin-session-history.js";
 import { resolve as resolvePath } from "node:path";
 import type { Logger } from "pino";
@@ -1258,19 +1257,6 @@ class PluginAgentSession implements AgentSession {
     );
   }
 
-  /**
-   * Content the provider did not negotiate reaches it as text: attachments rendered, images saved
-   * to a file it can open. A provider that reads only text still gets everything attached.
-   */
-  private async adaptPrompt(prompt: AgentPromptInput): Promise<AgentPromptInput> {
-    if (typeof prompt === "string") return prompt;
-    const capabilities = this.bridge.negotiatedCapabilities;
-    return adaptPromptContent(prompt, {
-      images: capabilities.includes("prompt.image"),
-      attachments: capabilities.includes("prompt.attachment"),
-    });
-  }
-
   async run(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<AgentRunResult> {
     return await runProviderTurn({
       prompt,
@@ -1290,7 +1276,7 @@ class PluginAgentSession implements AgentSession {
     const result = await this.bridge.prompt({
       clientMessageId,
       delivery: "auto",
-      input: mapPromptInput(await this.adaptPrompt(prompt), this.bridge.commands),
+      input: mapPromptInput(prompt, this.bridge.commands),
       ...(options.outputSchema === undefined
         ? {}
         : { outputSchema: toJsonValue(options.outputSchema, "output schema") }),
@@ -1315,7 +1301,7 @@ class PluginAgentSession implements AgentSession {
     const result = await this.bridge.prompt({
       clientMessageId: options.clientMessageId ?? randomUUID(),
       delivery: "steer",
-      input: { type: "message", content: mapPromptContent(await this.adaptPrompt(prompt)) },
+      input: { type: "message", content: mapPromptContent(prompt) },
       ...(options.outputSchema === undefined
         ? {}
         : { outputSchema: toJsonValue(options.outputSchema, "output schema") }),

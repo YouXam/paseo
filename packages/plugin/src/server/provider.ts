@@ -7,11 +7,6 @@ export const PROVIDER_CAPABILITIES = [
   "prompt.message",
   "prompt.command",
   "prompt.image",
-  /**
-   * Structured attachments (reviews, issues, uploaded files) as they are. Without it the daemon
-   * sends their text rendering instead, so a provider that only reads text still gets them.
-   */
-  "prompt.attachment",
   "prompt.output_schema",
   "prompt.steer",
   "session.can_stop_runtime",
