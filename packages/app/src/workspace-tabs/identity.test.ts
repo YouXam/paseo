@@ -158,6 +158,49 @@ describe("commit diff tab identity", () => {
   });
 });
 
+describe("file diff tab identity", () => {
+  it("keys working tree and commit file diffs apart, and apart from file tabs", () => {
+    const ids = [
+      buildDeterministicWorkspaceTabId({ kind: "file_diff", path: "src/a.py" }),
+      buildDeterministicWorkspaceTabId({ kind: "file_diff", path: "src/a.py", sha: "abc" }),
+      buildDeterministicWorkspaceTabId({ kind: "file_diff", path: "abc_src/a.py" }),
+      buildDeterministicWorkspaceTabId({ kind: "file", path: "diff_src/a.py" }),
+      buildDeterministicWorkspaceTabId({ kind: "file", path: "src/a.py" }),
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("normalizes paths and drops an old path equal to the path", () => {
+    expect(
+      normalizeWorkspaceTabTarget({
+        kind: "file_diff",
+        path: " src\\a.py ",
+        oldPath: "src/a.py",
+        sha: " ",
+      }),
+    ).toEqual({ kind: "file_diff", path: "src/a.py" });
+    expect(
+      normalizeWorkspaceTabTarget({ kind: "file_diff", path: "b.py", oldPath: "a.py", sha: "abc" }),
+    ).toEqual({ kind: "file_diff", path: "b.py", oldPath: "a.py", sha: "abc" });
+    expect(normalizeWorkspaceTabTarget({ kind: "file_diff", path: "  " })).toBeNull();
+  });
+
+  it("compares path, old path and commit", () => {
+    expect(
+      workspaceTabTargetsEqual(
+        { kind: "file_diff", path: "a.py" },
+        { kind: "file_diff", path: "a.py" },
+      ),
+    ).toBe(true);
+    expect(
+      workspaceTabTargetsEqual(
+        { kind: "file_diff", path: "a.py" },
+        { kind: "file_diff", path: "a.py", sha: "abc" },
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("plugin panel tab identity", () => {
   it("normalizes exact workspace and agent context", () => {
     expect(

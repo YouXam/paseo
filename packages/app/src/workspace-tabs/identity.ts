@@ -35,6 +35,9 @@ export function normalizeWorkspaceTabTarget(
   if (value.kind === "working_diff") {
     return normalizeWorkingDiffTabTarget(value);
   }
+  if (value.kind === "file_diff") {
+    return normalizeFileDiffTabTarget(value);
+  }
   if (value.kind === "plugin") {
     return normalizePluginTabTarget(value);
   }
@@ -152,8 +155,15 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "setup" && right.kind === "setup") {
     return left.workspaceId === right.workspaceId;
   }
+  return diffTabTargetsEqual(left, right);
+}
+
+function diffTabTargetsEqual(left: WorkspaceTabTarget, right: WorkspaceTabTarget): boolean {
   if (left.kind === "commit_diff" && right.kind === "commit_diff") {
     return left.sha === right.sha;
+  }
+  if (left.kind === "file_diff" && right.kind === "file_diff") {
+    return left.path === right.path && left.oldPath === right.oldPath && left.sha === right.sha;
   }
   return false;
 }
@@ -219,6 +229,11 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
   if (target.kind === "working_diff") {
     return "working_diff";
   }
+  if (target.kind === "file_diff") {
+    // Outside the `file_` namespace, and length-prefixed so the sha cannot run into the path.
+    const sha = target.sha ?? "";
+    return `filediff_${sha.length}_${sha}_${target.path}`;
+  }
   if (target.kind === "changes_tree" || target.kind === "files" || target.kind === "pull_request") {
     return target.kind;
   }
@@ -268,6 +283,21 @@ function normalizeWorkingDiffTabTarget(
     kind: "working_diff" as const,
     ...(focusPath ? { focusPath } : {}),
     ...(focusRequestId ? { focusRequestId } : {}),
+  };
+}
+
+function normalizeFileDiffTabTarget(
+  value: Extract<WorkspaceTabTarget, { kind: "file_diff" }>,
+): WorkspaceTabTarget | null {
+  const path = trimNonEmpty(value.path)?.replace(/\\/g, "/");
+  if (!path) return null;
+  const oldPath = trimNonEmpty(value.oldPath)?.replace(/\\/g, "/");
+  const sha = trimNonEmpty(value.sha);
+  return {
+    kind: "file_diff",
+    path,
+    ...(oldPath && oldPath !== path ? { oldPath } : {}),
+    ...(sha ? { sha } : {}),
   };
 }
 

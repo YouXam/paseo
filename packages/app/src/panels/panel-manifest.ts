@@ -130,6 +130,14 @@ const manifests = {
     compactSheet: null,
     resourceKey: () => "working_diff",
   },
+  file_diff: {
+    kind: "file_diff",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: false,
+    compactSheet: null,
+    resourceKey: (target) => (target.sha ? `${target.sha}:${target.path}` : target.path),
+  },
   plugin: {
     kind: "plugin",
     // Plugin targets are narrowed by the target-aware plugin panel capability resolver.

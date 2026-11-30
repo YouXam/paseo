@@ -45,3 +45,6 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Monaco static files, copied by scripts/copy-monaco.mjs
+public/monaco/

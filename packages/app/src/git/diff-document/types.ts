@@ -42,7 +42,11 @@ export type DiffDocumentProps = DiffDocumentBaseProps &
           onChange: (paths: string[]) => void;
         };
       }
-    | { mode: { kind: "commit" }; collapseState?: never }
+    | {
+        /** `onFilePress` opens a file of the commit; without it, file headers are inert. */
+        mode: { kind: "commit"; onFilePress?: (path: string) => void };
+        collapseState?: never;
+      }
   );
 
 export interface DiffTypography {

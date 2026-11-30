@@ -17,6 +17,16 @@ export interface WorkspaceWorkingDiffTabTarget {
   focusRequestId?: number;
 }
 
+/** One file's change in the editor diff view (web). */
+export interface WorkspaceFileDiffTabTarget {
+  kind: "file_diff";
+  path: string;
+  /** The path before a rename. */
+  oldPath?: string;
+  /** One commit's change; without it, the workspace's current Changes comparison. */
+  sha?: string;
+}
+
 export type PluginWorkspaceTabTarget =
   | {
       kind: "plugin";
@@ -44,6 +54,7 @@ export type WorkspaceTabTarget =
   | { kind: "pull_request" }
   | WorkspaceFileTabTarget
   | WorkspaceWorkingDiffTabTarget
+  | WorkspaceFileDiffTabTarget
   | PluginWorkspaceTabTarget
   | { kind: "setup"; workspaceId: string }
   | { kind: "commit_diff"; sha: string };

@@ -98,17 +98,24 @@ function ChangesPanel() {
     [isTree, openPreferredTarget],
   );
 
+  // On web a changed file opens in the editor diff view (Monaco); native keeps the Changes view.
   const handleSelectDiffFile = useCallback(
     (path: string) =>
       openPreferredTarget(
-        { kind: "working_diff", focusPath: path, focusRequestId: Date.now() },
+        isWeb
+          ? { kind: "file_diff", path }
+          : { kind: "working_diff", focusPath: path, focusRequestId: Date.now() },
         "diffs",
       ),
     [openPreferredTarget],
   );
   const handleOpenDiffToSide = useCallback(
     (path: string) =>
-      openTargetToSide?.({ kind: "working_diff", focusPath: path, focusRequestId: Date.now() }),
+      openTargetToSide?.(
+        isWeb
+          ? { kind: "file_diff", path }
+          : { kind: "working_diff", focusPath: path, focusRequestId: Date.now() },
+      ),
     [openTargetToSide],
   );
 
@@ -150,17 +157,27 @@ function ChangesPanel() {
 
 function CommitDiffPanel() {
   const { t } = useTranslation();
-  const { serverId, workspaceId, target } = usePaneContext();
+  const { serverId, workspaceId, target, openPreferredTarget } = usePaneContext();
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
   const panelPreferences = useDiffPanelPreferences();
   invariant(target.kind === "commit_diff", "CommitDiffPanel requires commit_diff target");
+  const sha = target.sha;
   const { files, isLoading, error, capabilityMissing } = useCommitDiffFiles({
     serverId,
     cwd: cwd ?? "",
     sha: target.sha,
     enabled: Boolean(cwd),
   });
-  const mode = useMemo(() => ({ kind: "commit" as const }), []);
+  // On web a file of the commit opens in the editor diff view.
+  const mode = useMemo(
+    () => ({
+      kind: "commit" as const,
+      onFilePress: isWeb
+        ? (path: string) => openPreferredTarget({ kind: "file_diff", path, sha }, "diffFiles")
+        : undefined,
+    }),
+    [openPreferredTarget, sha],
+  );
 
   let body: ReactNode;
   if (!cwd) {

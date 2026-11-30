@@ -24,9 +24,8 @@ export const DocumentFileHeader = memo(function DocumentFileHeader({
 }: DocumentFileHeaderProps) {
   const activate = useCallback(
     (path: string) => {
-      if (mode.kind !== "working") return;
       mode.onFilePress?.(path);
-      onToggleFile(path);
+      if (mode.kind === "working") onToggleFile(path);
     },
     [mode, onToggleFile],
   );
@@ -36,7 +35,7 @@ export const DocumentFileHeader = memo(function DocumentFileHeader({
       file={file.file}
       bodyVisible={!file.isCollapsed}
       isSelected={selectedPath === file.path}
-      interactive={mode.kind === "working"}
+      interactive={mode.kind === "working" || Boolean(mode.onFilePress)}
       workspaceFileDragScope={working?.workspaceFileDragScope}
       onActivate={activate}
       onSelect={onSelectPath}
@@ -62,7 +61,9 @@ function documentFileHeaderPropsEqual(
   next: DocumentFileHeaderProps,
 ): boolean {
   if (!documentFileHeaderIdentityMatches(previous, next)) return false;
-  if (previous.mode.kind === "commit" || next.mode.kind === "commit") return true;
+  if (previous.mode.kind === "commit" || next.mode.kind === "commit") {
+    return previous.mode.onFilePress === next.mode.onFilePress;
+  }
   return (
     previous.mode.onFilePress === next.mode.onFilePress &&
     previous.mode.workspaceFileDragScope === next.mode.workspaceFileDragScope &&
