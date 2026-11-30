@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { darkTheme, lightTheme } from "@/styles/theme";
-import { monacoTheme, toHexColor } from "./theme";
+import { SEMANTIC_TOKEN_TYPES } from "./semantic-tokens";
+import { VSCODE_SYNTAX, monacoTheme, toHexColor } from "./theme";
 
-describe("Monaco theme from Paseo's theme", () => {
+describe("Monaco theme", () => {
   it.each([
     ["#abc", "#aabbcc"],
     ["#A1B2C3", "#a1b2c3"],
@@ -22,23 +23,21 @@ describe("Monaco theme from Paseo's theme", () => {
       colorScheme: theme.colorScheme,
       background: theme.colors.surface0,
       surface: theme.colors.surface1,
-      foreground: theme.colors.foreground,
-      foregroundMuted: theme.colors.foregroundMuted,
       border: theme.colors.border,
       accent: theme.colors.accentBright,
-      selection: theme.colors.terminal.blue,
-      cursor: theme.colors.terminal.cursor,
-      addition: theme.colors.statusSuccess,
-      deletion: theme.colors.statusDanger,
-      warning: theme.colors.statusWarning,
       monoFont: theme.fontFamily.mono,
       codeFontSize: theme.fontSize.code,
-      syntax: theme.colors.syntax,
     });
     // Monaco rejects anything else when it parses a theme.
     for (const value of Object.values(data.colors))
       expect(value).toMatch(/^#[0-9a-f]{6}([0-9a-f]{2})?$/);
     for (const rule of data.rules)
       if (rule.foreground) expect(rule.foreground).toMatch(/^[0-9a-f]{6}$/);
+  });
+
+  it("colours every semantic token type in both schemes", () => {
+    // Monaco paints a semantic token with no rule in the default colour, over Monarch's.
+    for (const scheme of ["dark", "light"] as const)
+      for (const type of SEMANTIC_TOKEN_TYPES) expect(VSCODE_SYNTAX[scheme][type]).toBeTruthy();
   });
 });

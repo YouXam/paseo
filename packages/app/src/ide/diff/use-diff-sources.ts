@@ -160,6 +160,8 @@ export function useDiffSources(input: {
 
   return {
     comparison,
+    /** Paseo's parsed diff of the file in the working comparison; null for a commit. */
+    file: entry,
     oldPath,
     editable,
     data,

@@ -1,17 +1,27 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   ChevronDown,
+  ChevronRight,
   ChevronUp,
-  ChevronsDownUp,
-  FileCode2,
-  FileDiff,
-  WrapText,
+  CircleX,
+  Columns2,
+  Ellipsis,
+  FileSymlink,
+  TriangleAlert,
 } from "lucide-react-native";
+import * as Clipboard from "expo-clipboard";
 import { Button } from "@/components/ui/button";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import {
   PaneContentToolbar,
   ToolbarButton,
@@ -19,15 +29,27 @@ import {
   paneContentToolbarIconSize,
 } from "@/components/ui/pane-content-toolbar";
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
+import { createMaterialFileIcon } from "@/components/material-file-icon";
+import { useToast } from "@/contexts/toast-context";
 import type { FileEditorModel, FileEditorSnapshot } from "@/file-panels/source/editor/model";
-import { DiffLayoutToggle } from "@/git/diff-pane";
+import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
 import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
 import type { LspState } from "@/ide/lsp/connection";
 import { languageForPath } from "@/ide/monaco/models";
+import { enclosingSymbols, type OutlineSymbol } from "@/ide/monaco/outline";
 import type { EditorAppearance } from "@/ide/monaco/theme";
+import type { Monaco, MonacoApi } from "@/ide/monaco/types";
 import { useIdePlugin, type IdeComparison, type IdeFileSide } from "@/ide/plugin";
+import { ReviewFeedbackAction } from "@/review";
 import type { Theme } from "@/styles/theme";
+import {
+  selectedLines,
+  useAddLinesToChat,
+  useSelectionActions,
+  type DiffSelection,
+} from "./chat.web";
+import { buildReviewTargets, useMonacoReview, type DiffSide } from "./review.web";
 import type { FileDiffViewProps } from "./types";
 import {
   useDiffEditor,
@@ -36,16 +58,20 @@ import {
   useEditorActions,
   useMonaco,
   type DiffEditorOptions,
+  type DiffModels,
+  type EditorCursor,
 } from "./use-diff-editor";
 import { useDiffSources } from "./use-diff-sources";
 
 const ThemedChevronUp = withUnistyles(ChevronUp);
 const ThemedChevronDown = withUnistyles(ChevronDown);
-const ThemedChevronsDownUp = withUnistyles(ChevronsDownUp);
-const ThemedWrapText = withUnistyles(WrapText);
-const ThemedFileCode = withUnistyles(FileCode2);
-const ThemedFileDiff = withUnistyles(FileDiff);
+const ThemedChevronRight = withUnistyles(ChevronRight);
+const ThemedColumns = withUnistyles(Columns2);
+const ThemedEllipsis = withUnistyles(Ellipsis);
+const ThemedOpenFile = withUnistyles(FileSymlink);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+const ThemedError = withUnistyles(CircleX);
+const ThemedWarning = withUnistyles(TriangleAlert);
 
 type Translate = ReturnType<typeof useTranslation>["t"];
 
@@ -54,30 +80,23 @@ const appearanceFromTheme = (theme: Theme) => ({
     colorScheme: theme.colorScheme,
     background: theme.colors.surface0,
     surface: theme.colors.surface1,
-    foreground: theme.colors.foreground,
-    foregroundMuted: theme.colors.foregroundMuted,
     border: theme.colors.border,
     accent: theme.colors.accentBright,
-    selection: theme.colors.terminal.blue,
-    cursor: theme.colors.terminal.cursor,
-    addition: theme.colors.statusSuccess,
-    deletion: theme.colors.statusDanger,
-    warning: theme.colors.statusWarning,
     monoFont: theme.fontFamily.mono,
     codeFontSize: theme.fontSize.code,
-    syntax: theme.colors.syntax,
   } satisfies EditorAppearance,
 });
 
 /**
  * One file's change in Monaco's diff editor, the way VS Code shows it: inline by default, side by
- * side on request, unchanged regions folded with expanders, sticky function headers, find, and,
- * when the new side is the working tree, editing that autosaves plus Python language features.
+ * side on request, unchanged regions folded with expanders, breadcrumbs and sticky scroll, find,
+ * review comments in the gutter, selections to the chat, and, when the new side is the working
+ * tree, editing that autosaves plus language features from the project's language server.
  */
 export const FileDiffView = withUnistyles(FileDiffViewBody, appearanceFromTheme);
 
 function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppearance }) {
-  const { serverId, cwd, target, onOpenFile, onOpenChanges, appearance } = props;
+  const { serverId, workspaceId, cwd, target, onOpenFile, onOpenChanges, appearance } = props;
   const { t, i18n } = useTranslation();
   const plugin = useIdePlugin(serverId);
   const { settings } = useAppSettings();
@@ -127,6 +146,20 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     root: sources.data?.root ?? null,
     onOpenFile,
   });
+  const review = useDiffReviewAndChat({
+    serverId,
+    workspaceId,
+    cwd,
+    path: target.path,
+    language,
+    comparison: sources.comparison,
+    file: sources.file,
+    monaco,
+    editor,
+    models,
+    split: preferences.layout === "split",
+    hideWhitespace: preferences.hideWhitespace,
+  });
 
   const goToChange = useCallback(
     (direction: "next" | "previous") => {
@@ -141,32 +174,46 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   const toggleWrap = useCallback(() => {
     void updatePreferences({ wrapLines: !preferences.wrapLines });
   }, [preferences.wrapLines, updatePreferences]);
+  const toggleWhitespace = useCallback(() => {
+    void updatePreferences({ hideWhitespace: !preferences.hideWhitespace });
+  }, [preferences.hideWhitespace, updatePreferences]);
   const toggleCollapse = useCallback(() => setCollapseUnchanged((value) => !value), []);
   const openFile = useCallback(
-    () => onOpenFile(target.path, cursor.line),
-    [cursor.line, onOpenFile, target.path],
+    () => onOpenFile(target.path, cursor.side === "new" ? cursor.line : undefined),
+    [cursor.line, cursor.side, onOpenFile, target.path],
   );
 
-  const unavailable = describeUnavailable(t, {
-    pluginMissing: !plugin,
-    monacoError,
-    sources,
-  });
+  const unavailable = describeUnavailable(t, { pluginMissing: !plugin, monacoError, sources });
   const loading = !unavailable && !models;
-  const renamed = sources.oldPath && sources.oldPath !== target.path ? sources.oldPath : null;
+  const symbols = useBreadcrumbSymbols(models, cursor, target.path);
+  const revealLine = useCallback(
+    (line: number) => {
+      const side =
+        cursor.side === "new" ? editor?.getModifiedEditor() : editor?.getOriginalEditor();
+      side?.revealLineInCenterIfOutsideViewport(line);
+      side?.setPosition({ lineNumber: line, column: 1 });
+      side?.focus();
+    },
+    [cursor.side, editor],
+  );
 
   return (
     <View style={styles.container} testID="file-diff-panel">
       <DiffToolbar
-        path={renamed ? `${renamed} → ${target.path}` : target.path}
-        subtitle={comparisonLabel(t, sources.comparison)}
+        path={target.path}
+        oldPath={sources.oldPath}
+        symbols={symbols}
+        comparison={comparisonLabel(t, sources.comparison)}
         layout={preferences.layout}
         wrapLines={preferences.wrapLines}
+        hideWhitespace={preferences.hideWhitespace}
         collapseUnchanged={collapseUnchanged}
+        onRevealLine={revealLine}
         onPrevious={goToChange}
         onNext={goToChange}
         onToggleCollapse={toggleCollapse}
         onToggleWrap={toggleWrap}
+        onToggleWhitespace={toggleWhitespace}
         onToggleLayout={toggleLayout}
         onOpenFile={openFile}
         onOpenChanges={onOpenChanges}
@@ -177,6 +224,8 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
       <View style={styles.body}>
         {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its code and icon fonts. */}
         <div ref={hostRef} data-pmono="" data-testid="file-diff-editor" style={HOST_STYLE} />
+        {review.zones}
+        {review.selectionActions}
         {unavailable || loading ? (
           <View style={styles.overlay}>
             {unavailable ? (
@@ -191,8 +240,12 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
             )}
           </View>
         ) : null}
+        {review.feedback}
       </View>
       <DiffStatusBar
+        monaco={monaco}
+        editor={editor}
+        models={models}
         cursor={cursor}
         language={language}
         lspState={lspState}
@@ -202,37 +255,281 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   );
 }
 
+/** Review comments, the floating Send review action, and selections to the chat. */
+function useDiffReviewAndChat(input: {
+  serverId: string;
+  workspaceId: string;
+  cwd: string;
+  path: string;
+  language: string;
+  comparison: IdeComparison;
+  file: ReturnType<typeof useDiffSources>["file"];
+  monaco: MonacoApi | null;
+  editor: Monaco.editor.IStandaloneDiffEditor | null;
+  models: DiffModels | null;
+  split: boolean;
+  hideWhitespace: boolean;
+}) {
+  const { t } = useTranslation();
+  const { serverId, workspaceId, cwd, path, monaco, editor, models, comparison } = input;
+  // Comments are for the working comparisons, which the review sent to an agent describes.
+  const reviewable = comparison.kind === "working";
+  const working = useWorkingDiff({
+    serverId,
+    workspaceId,
+    cwd,
+    ignoreWhitespace: input.hideWhitespace,
+    enabled: reviewable,
+    presentation: "file-diff",
+  });
+  usePublishWorkingDiffAttachment({
+    serverId,
+    workspaceId,
+    cwd,
+    attachment: working.reviewAttachment,
+    enabled: reviewable,
+  });
+  const targets = useMemo(
+    () => buildReviewTargets(reviewable ? input.file : null),
+    [input.file, reviewable],
+  );
+  const actions = reviewable ? working.reviewActions : null;
+  const reviewLabels = useMemo(
+    () => ({
+      addComment: t("panels.fileDiff.addComment"),
+      viewComments: t("panels.fileDiff.viewComments"),
+    }),
+    [t],
+  );
+  const modelsKey = models
+    ? `${models.original.uri.toString()}\0${models.modified.uri.toString()}`
+    : null;
+  const zones = useMonacoReview({
+    monaco,
+    diffEditor: editor,
+    modelsKey,
+    targets,
+    actions,
+    split: input.split,
+    labels: reviewLabels,
+  });
+
+  const sideLabels = useMemo<Record<DiffSide, string>>(
+    () => ({ old: t("panels.fileDiff.oldSide"), new: t("panels.fileDiff.newSide") }),
+    [t],
+  );
+  const addLines = useAddLinesToChat({
+    serverId,
+    workspaceId,
+    path,
+    language: input.language,
+    sideLabels,
+    addedMessage: t("panels.fileDiff.addedToChat"),
+  });
+  const addSelection = useCallback(
+    (selection: DiffSelection) => {
+      if (editor) addLines(editor, selection);
+    },
+    [addLines, editor],
+  );
+  const startComment = useCallback(
+    (side: DiffSide, line: number) => {
+      const target = targets[side].get(line);
+      if (target) actions?.onStartComment(target);
+    },
+    [actions, targets],
+  );
+  const selectionLabels = useMemo(
+    () => ({ comment: t("panels.fileDiff.comment"), addToChat: t("panels.fileDiff.addToChat") }),
+    [t],
+  );
+  const selectionActions = useSelectionActions({
+    monaco,
+    diffEditor: editor,
+    targets,
+    canComment: actions !== null,
+    onComment: startComment,
+    onAddToChat: addSelection,
+    labels: selectionLabels,
+  });
+  const canCommentAt = useCallback(
+    (side: DiffSide, line: number) => targets[side].has(line),
+    [targets],
+  );
+  useContextMenuActions({
+    monaco,
+    editor,
+    labels: {
+      addComment: t("panels.fileDiff.addComment"),
+      addToChat: t("panels.fileDiff.addToChat"),
+      noComment: t("panels.fileDiff.notInDiff"),
+    },
+    onComment: actions ? startComment : null,
+    onAddToChat: addSelection,
+    canCommentAt,
+  });
+
+  const feedback = reviewable ? (
+    <ReviewFeedbackAction
+      bottomOffset={0}
+      enabled
+      hasDiff
+      model={working.reviewFeedback.model}
+      state={working.reviewFeedback.state}
+      serverId={serverId}
+      workspaceId={workspaceId}
+    />
+  ) : null;
+  return { zones, selectionActions, feedback };
+}
+
+/** Right-click and keyboard: Add Comment on the cursor's line, Add to Chat (Cmd/Ctrl+L). */
+function useContextMenuActions(input: {
+  monaco: MonacoApi | null;
+  editor: Monaco.editor.IStandaloneDiffEditor | null;
+  labels: { addComment: string; addToChat: string; noComment: string };
+  onComment: ((side: DiffSide, line: number) => void) | null;
+  onAddToChat(selection: DiffSelection): void;
+  canCommentAt(side: DiffSide, line: number): boolean;
+}) {
+  const toast = useToast();
+  const latest = useRef(input);
+  latest.current = input;
+  const { monaco, editor } = input;
+  const { addComment, addToChat, noComment } = input.labels;
+  useEffect(() => {
+    if (!monaco || !editor) return;
+    const sides = [
+      ["new", editor.getModifiedEditor()],
+      ["old", editor.getOriginalEditor()],
+    ] as const;
+    const disposables = sides.flatMap(([side, sideEditor]) => [
+      sideEditor.addAction({
+        id: "paseo.addToChat",
+        label: addToChat,
+        keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
+        contextMenuGroupId: "1_paseo",
+        contextMenuOrder: 2,
+        run: () => {
+          const lines = selectedLines(sideEditor);
+          if (lines) latest.current.onAddToChat({ side, ...lines });
+        },
+      }),
+      sideEditor.addAction({
+        id: "paseo.addComment",
+        label: addComment,
+        contextMenuGroupId: "1_paseo",
+        contextMenuOrder: 1,
+        run: () => {
+          const line = sideEditor.getPosition()?.lineNumber;
+          const { onComment, canCommentAt } = latest.current;
+          if (!line || !onComment) return;
+          if (!canCommentAt(side, line)) {
+            toast.show(noComment);
+            return;
+          }
+          onComment(side, line);
+        },
+      }),
+    ]);
+    return () => {
+      for (const disposable of disposables) disposable.dispose();
+    };
+  }, [addComment, addToChat, editor, monaco, noComment, toast]);
+}
+
+function useEditorOptions(input: {
+  preferences: { layout: "unified" | "split"; hideWhitespace: boolean; wrapLines: boolean };
+  settings: { monoFontFamily: string; codeFontSize: number };
+  appearance: EditorAppearance;
+  collapseUnchanged: boolean;
+  editable: boolean;
+}): DiffEditorOptions {
+  const { layout, hideWhitespace, wrapLines } = input.preferences;
+  const fontFamily = input.settings.monoFontFamily.trim() || input.appearance.monoFont;
+  const fontSize = input.settings.codeFontSize || input.appearance.codeFontSize;
+  const { collapseUnchanged, editable } = input;
+  return useMemo(
+    () => ({
+      layout,
+      hideWhitespace,
+      wrapLines,
+      collapseUnchanged,
+      fontFamily,
+      fontSize,
+      editable,
+    }),
+    [collapseUnchanged, editable, fontFamily, fontSize, hideWhitespace, layout, wrapLines],
+  );
+}
+
+/** The classes and functions around the cursor, for the breadcrumbs; recomputed as it moves. */
+function useBreadcrumbSymbols(
+  models: DiffModels | null,
+  cursor: EditorCursor,
+  path: string,
+): OutlineSymbol[] {
+  const [symbols, setSymbols] = useState<OutlineSymbol[]>([]);
+  useEffect(() => {
+    if (!models) {
+      setSymbols([]);
+      return;
+    }
+    const model = cursor.side === "new" ? models.modified : models.original;
+    const timer = setTimeout(() => {
+      if (model.isDisposed()) return;
+      const line = Math.min(cursor.line, model.getLineCount());
+      const offset = model.getOffsetAt({ lineNumber: line, column: Math.max(1, cursor.column) });
+      // EndOfLinePreference.LF, so offsets match the text the parser sees.
+      setSymbols(enclosingSymbols(model.getValue(1), path, offset));
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [cursor.column, cursor.line, cursor.side, models, path]);
+  return symbols;
+}
+
 interface DiffToolbarProps {
   path: string;
-  subtitle: string;
+  oldPath: string | null;
+  symbols: OutlineSymbol[];
+  comparison: string;
   layout: "unified" | "split";
   wrapLines: boolean;
+  hideWhitespace: boolean;
   collapseUnchanged: boolean;
+  onRevealLine(line: number): void;
   onPrevious(direction: "previous"): void;
   onNext(direction: "next"): void;
   onToggleCollapse(): void;
   onToggleWrap(): void;
+  onToggleWhitespace(): void;
   onToggleLayout(): void;
   onOpenFile(): void;
   onOpenChanges(): void;
 }
 
+/** VS Code's editor title: breadcrumbs on the left, the diff editor's actions on the right. */
 const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
   const { t } = useTranslation();
+  const toast = useToast();
   const iconSize = paneContentToolbarIconSize(false);
-  const { onPrevious, onNext } = props;
+  const { onPrevious, onNext, path } = props;
   const previous = useCallback(() => onPrevious("previous"), [onPrevious]);
   const next = useCallback(() => onNext("next"), [onNext]);
+  const copyPath = useCallback(() => {
+    void Clipboard.setStringAsync(path).then(() => toast.show(t("panels.fileDiff.pathCopied")));
+  }, [path, t, toast]);
   return (
     <PaneContentToolbar style={styles.toolbar} testID="file-diff-toolbar">
-      <View style={styles.title}>
-        <Text style={styles.path} numberOfLines={1}>
-          {props.path}
-        </Text>
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {props.subtitle}
-        </Text>
-      </View>
+      <Breadcrumbs
+        path={props.path}
+        oldPath={props.oldPath}
+        symbols={props.symbols}
+        onRevealLine={props.onRevealLine}
+      />
+      <Text style={styles.comparison} numberOfLines={1} testID="file-diff-comparison">
+        {props.comparison}
+      </Text>
       <ToolbarControls>
         <ToolbarButton
           label={t("panels.fileDiff.previousChange")}
@@ -252,44 +549,61 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
         </ToolbarButton>
         <ToolbarButton
           label={
-            props.collapseUnchanged
-              ? t("panels.fileDiff.showUnchanged")
-              : t("panels.fileDiff.collapseUnchanged")
+            props.layout === "split"
+              ? t("workspace.git.diff.switchToUnified")
+              : t("workspace.git.diff.switchToSplit")
           }
-          selected={!props.collapseUnchanged}
-          testID="file-diff-collapse"
-          onPress={props.onToggleCollapse}
-        >
-          <ThemedChevronsDownUp size={iconSize} uniProps={extraMutedIconColorMapping} />
-        </ToolbarButton>
-        <ToolbarButton
-          label={t("panels.fileDiff.wrapLines")}
-          selected={props.wrapLines}
-          testID="file-diff-wrap"
-          onPress={props.onToggleWrap}
-        >
-          <ThemedWrapText size={iconSize} uniProps={extraMutedIconColorMapping} />
-        </ToolbarButton>
-        <DiffLayoutToggle
-          layout={props.layout}
-          isMobile={false}
+          selected={props.layout === "split"}
           testID="file-diff-toggle-layout"
-          onToggle={props.onToggleLayout}
-        />
+          onPress={props.onToggleLayout}
+        >
+          <ThemedColumns size={iconSize} uniProps={extraMutedIconColorMapping} />
+        </ToolbarButton>
         <ToolbarButton
           label={t("panels.fileDiff.openFile")}
           testID="file-diff-open-file"
           onPress={props.onOpenFile}
         >
-          <ThemedFileCode size={iconSize} uniProps={extraMutedIconColorMapping} />
+          <ThemedOpenFile size={iconSize} uniProps={extraMutedIconColorMapping} />
         </ToolbarButton>
-        <ToolbarButton
-          label={t("panels.fileDiff.openChanges")}
-          testID="file-diff-open-changes"
-          onPress={props.onOpenChanges}
-        >
-          <ThemedFileDiff size={iconSize} uniProps={extraMutedIconColorMapping} />
-        </ToolbarButton>
+        <DropdownMenu>
+          <ToolbarButton kind="menu" label={t("panels.fileDiff.more")} testID="file-diff-more">
+            <ThemedEllipsis size={iconSize} uniProps={extraMutedIconColorMapping} />
+          </ToolbarButton>
+          <DropdownMenuContent align="end" width={260} testID="file-diff-more-menu">
+            <DropdownMenuItem
+              showSelectedCheck
+              selected={props.collapseUnchanged}
+              onSelect={props.onToggleCollapse}
+              testID="file-diff-collapse"
+            >
+              {t("panels.fileDiff.collapseUnchanged")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              showSelectedCheck
+              selected={props.wrapLines}
+              onSelect={props.onToggleWrap}
+              testID="file-diff-wrap"
+            >
+              {t("panels.fileDiff.wrapLines")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              showSelectedCheck
+              selected={props.hideWhitespace}
+              onSelect={props.onToggleWhitespace}
+              testID="file-diff-whitespace"
+            >
+              {t("panels.fileDiff.ignoreWhitespace")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={copyPath} testID="file-diff-copy-path">
+              {t("panels.fileDiff.copyPath")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={props.onOpenChanges} testID="file-diff-open-changes">
+              {t("panels.fileDiff.openChanges")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </ToolbarControls>
     </PaneContentToolbar>
   );
@@ -297,6 +611,91 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
 
 const PREVIOUS_SHORTCUT = [["Shift", "F7"]];
 const NEXT_SHORTCUT = [["F7"]];
+
+/** Material file icons carry their own colours; this only shows for unknown types. */
+const FILE_ICON_FALLBACK_COLOR = "#8b8b8b";
+
+/** VS Code's symbol icon colours: classes orange, functions purple, modules blue. */
+const SYMBOL_GLYPH: Record<OutlineSymbol["kind"], { glyph: string; color: string }> = {
+  class: { glyph: "◆", color: "#ee9d28" },
+  function: { glyph: "ƒ", color: "#b180d7" },
+  module: { glyph: "{}", color: "#75beff" },
+};
+
+function Breadcrumbs({
+  path,
+  oldPath,
+  symbols,
+  onRevealLine,
+}: {
+  path: string;
+  oldPath: string | null;
+  symbols: OutlineSymbol[];
+  onRevealLine(line: number): void;
+}) {
+  const segments = path.split("/");
+  const fileName = segments.pop() ?? path;
+  const FileIcon = useMemo(() => createMaterialFileIcon(fileName), [fileName]);
+  const renamedFrom = oldPath && oldPath !== path ? oldPath : null;
+  return (
+    <View style={styles.breadcrumbs} testID="file-diff-breadcrumbs">
+      {segments.map((segment, index) => (
+        <View key={segments.slice(0, index + 1).join("/")} style={styles.crumb}>
+          <Text style={styles.crumbText} numberOfLines={1}>
+            {segment}
+          </Text>
+          <ThemedChevronRight size={12} uniProps={extraMutedIconColorMapping} />
+        </View>
+      ))}
+      <View style={styles.crumb}>
+        <FileIcon size={14} color={FILE_ICON_FALLBACK_COLOR} />
+        <Text style={styles.crumbFile} numberOfLines={1}>
+          {fileName}
+        </Text>
+        {renamedFrom ? (
+          <Text style={styles.crumbText} numberOfLines={1}>
+            {`← ${renamedFrom}`}
+          </Text>
+        ) : null}
+      </View>
+      {symbols.map((symbol) => (
+        <BreadcrumbSymbol
+          key={`${symbol.line}:${symbol.name}`}
+          symbol={symbol}
+          onReveal={onRevealLine}
+        />
+      ))}
+    </View>
+  );
+}
+
+function BreadcrumbSymbol({
+  symbol,
+  onReveal,
+}: {
+  symbol: OutlineSymbol;
+  onReveal(line: number): void;
+}) {
+  const reveal = useCallback(() => onReveal(symbol.line), [onReveal, symbol.line]);
+  const glyph = SYMBOL_GLYPH[symbol.kind];
+  const glyphStyle = useMemo(() => [styles.symbolGlyph, { color: glyph.color }], [glyph.color]);
+  return (
+    <View style={styles.crumb}>
+      <ThemedChevronRight size={12} uniProps={extraMutedIconColorMapping} />
+      <PressHighlight
+        accessibilityRole="button"
+        style={styles.symbol}
+        onPress={reveal}
+        testID="file-diff-breadcrumb-symbol"
+      >
+        <Text style={glyphStyle}>{glyph.glyph}</Text>
+        <Text style={styles.crumbText} numberOfLines={1}>
+          {symbol.name}
+        </Text>
+      </PressHighlight>
+    </View>
+  );
+}
 
 function ConflictBanner({
   buffer,
@@ -327,59 +726,104 @@ function ConflictBanner({
   );
 }
 
+/** Problems on the shown file, from the language server's markers. */
+function useProblemCounts(monaco: MonacoApi | null, models: DiffModels | null) {
+  const [counts, setCounts] = useState({ errors: 0, warnings: 0 });
+  useEffect(() => {
+    if (!monaco || !models) {
+      setCounts({ errors: 0, warnings: 0 });
+      return;
+    }
+    const uri = models.modified.uri;
+    const read = () => {
+      const markers = monaco.editor.getModelMarkers({ resource: uri });
+      setCounts({
+        errors: markers.filter((marker) => marker.severity === monaco.MarkerSeverity.Error).length,
+        warnings: markers.filter((marker) => marker.severity === monaco.MarkerSeverity.Warning)
+          .length,
+      });
+    };
+    read();
+    const listener = monaco.editor.onDidChangeMarkers((uris) => {
+      if (uris.some((changed) => changed.toString() === uri.toString())) read();
+    });
+    return () => listener.dispose();
+  }, [models, monaco]);
+  return counts;
+}
+
+/** VS Code's status bar for an editor: problems, position, indentation, encoding, EOL, language. */
 function DiffStatusBar({
+  monaco,
+  editor,
+  models,
   cursor,
   language,
   lspState,
   saveState,
 }: {
-  cursor: { line: number; column: number };
+  monaco: MonacoApi | null;
+  editor: Monaco.editor.IStandaloneDiffEditor | null;
+  models: DiffModels | null;
+  cursor: EditorCursor;
   language: string;
   lspState: LspState | null;
   saveState: FileEditorSnapshot | null;
 }) {
   const { t } = useTranslation();
+  const problems = useProblemCounts(monaco, models);
+  const model = models && !models.modified.isDisposed() ? models.modified : null;
+  const options = model?.getOptions() ?? null;
+  const eol = model?.getEOL() === "\r\n" ? "CRLF" : "LF";
+  const languageName =
+    monaco?.languages.getLanguages().find((entry) => entry.id === language)?.aliases?.[0] ??
+    language;
+  const nextProblem = useCallback(() => {
+    const modified = editor?.getModifiedEditor();
+    modified?.focus();
+    void modified?.getAction("editor.action.marker.next")?.run();
+  }, [editor]);
+  const selection =
+    cursor.selected > 0 ? ` ${t("panels.fileDiff.selected", { count: cursor.selected })}` : "";
   return (
     <View style={styles.statusBar} testID="file-diff-status">
-      <Text style={styles.statusText}>
-        {t("panels.fileDiff.cursor", { line: cursor.line, column: cursor.column })}
-      </Text>
-      <Text style={styles.statusText}>{language}</Text>
+      {lspState ? (
+        <PressHighlight
+          accessibilityRole="button"
+          style={styles.statusItem}
+          onPress={nextProblem}
+          testID="file-diff-problems"
+        >
+          <ThemedError size={12} uniProps={mutedIconColorMapping} />
+          <Text style={styles.statusText}>{problems.errors}</Text>
+          <ThemedWarning size={12} uniProps={mutedIconColorMapping} />
+          <Text style={styles.statusText}>{problems.warnings}</Text>
+        </PressHighlight>
+      ) : null}
       {lspState ? (
         <Text style={styles.statusText} testID="file-diff-lsp-status">
           {lspStatusLabel(t, lspState)}
         </Text>
       ) : null}
       <View style={styles.statusSpacer} />
+      <Text style={styles.statusText} testID="file-diff-position">
+        {t("panels.fileDiff.cursor", { line: cursor.line, column: cursor.column })}
+        {selection}
+      </Text>
+      {options ? (
+        <Text style={styles.statusText}>
+          {options.insertSpaces
+            ? t("panels.fileDiff.spaces", { count: options.indentSize })
+            : t("panels.fileDiff.tabSize", { count: options.tabSize })}
+        </Text>
+      ) : null}
+      {model ? <Text style={styles.statusText}>UTF-8</Text> : null}
+      {model ? <Text style={styles.statusText}>{eol}</Text> : null}
+      <Text style={styles.statusText}>{languageName}</Text>
       <Text style={styles.statusText} testID="file-diff-save-status">
         {saveState ? saveStatusLabel(t, saveState) : t("panels.fileDiff.readOnly")}
       </Text>
     </View>
-  );
-}
-
-function useEditorOptions(input: {
-  preferences: { layout: "unified" | "split"; hideWhitespace: boolean; wrapLines: boolean };
-  settings: { monoFontFamily: string; codeFontSize: number };
-  appearance: EditorAppearance;
-  collapseUnchanged: boolean;
-  editable: boolean;
-}): DiffEditorOptions {
-  const { layout, hideWhitespace, wrapLines } = input.preferences;
-  const fontFamily = input.settings.monoFontFamily.trim() || input.appearance.monoFont;
-  const fontSize = input.settings.codeFontSize || input.appearance.codeFontSize;
-  const { collapseUnchanged, editable } = input;
-  return useMemo(
-    () => ({
-      layout,
-      hideWhitespace,
-      wrapLines,
-      collapseUnchanged,
-      fontFamily,
-      fontSize,
-      editable,
-    }),
-    [collapseUnchanged, editable, fontFamily, fontSize, hideWhitespace, layout, wrapLines],
   );
 }
 
@@ -408,14 +852,17 @@ function describeUnavailable(
   return null;
 }
 
+/** What the two sides are, like VS Code's tab description: "HEAD ↔ Working Tree". */
 function comparisonLabel(t: Translate, comparison: IdeComparison): string {
   if (comparison.kind === "commit") {
-    return t("panels.fileDiff.commit", { sha: comparison.sha.slice(0, 7) });
+    const sha = comparison.sha.slice(0, 7);
+    return `${sha}^ ↔ ${sha}`;
   }
-  if (comparison.mode === "uncommitted") return t("panels.fileDiff.uncommitted");
-  const base = comparison.baseRef?.replace(/^refs\/(heads|remotes)\//, "") ?? "";
-  if (comparison.mode === "base") return t("panels.fileDiff.committed", { base });
-  return t("panels.fileDiff.all", { base });
+  const base = comparison.baseRef?.replace(/^refs\/(heads|remotes)\//, "") || "HEAD";
+  const workingTree = t("panels.fileDiff.workingTree");
+  if (comparison.mode === "uncommitted") return `HEAD ↔ ${workingTree}`;
+  if (comparison.mode === "base") return `${base} ↔ HEAD`;
+  return `${base} ↔ ${workingTree}`;
 }
 
 function lspStatusLabel(t: Translate, state: LspState): string {
@@ -457,20 +904,25 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[3],
     paddingRight: theme.spacing[2],
   },
-  title: {
+  breadcrumbs: {
     flex: 1,
     minWidth: 0,
     flexDirection: "row",
-    alignItems: "baseline",
-    gap: theme.spacing[2],
+    alignItems: "center",
+    gap: 4,
+    overflow: "hidden",
   },
-  path: {
-    flexShrink: 1,
-    color: theme.colors.foreground,
+  crumb: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 },
+  crumbText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm, flexShrink: 1 },
+  crumbFile: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 1 },
+  symbol: { flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, flexShrink: 1 },
+  symbolGlyph: { fontSize: theme.fontSize.sm, fontWeight: "600" },
+  comparison: {
+    flexShrink: 0,
+    maxWidth: 260,
+    color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.mono,
   },
-  subtitle: { flexShrink: 0, color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   banner: {
     flexDirection: "row",
     alignItems: "center",
@@ -505,10 +957,11 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[3],
     paddingHorizontal: theme.spacing[3],
-    height: 24,
+    height: 22,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
   },
+  statusItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   statusSpacer: { flex: 1 },
   statusText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm - 1 },
 }));

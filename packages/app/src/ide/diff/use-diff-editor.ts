@@ -4,6 +4,7 @@ import { acquireLspConnection, type LspConnection, type LspState } from "@/ide/l
 import { attachModel, registerLocationOpener, registerLspProviders } from "@/ide/lsp/monaco-bridge";
 import { loadMonaco } from "@/ide/monaco/load";
 import { acquireModel, setModelText } from "@/ide/monaco/models";
+import { registerSemanticHighlighting } from "@/ide/monaco/semantic-provider";
 import { monacoTheme, type EditorAppearance } from "@/ide/monaco/theme";
 import type { Monaco, MonacoApi } from "@/ide/monaco/types";
 import { WORKTREE, type IdeDiffSides, type IdePlugin } from "@/ide/plugin";
@@ -46,6 +47,46 @@ export interface DiffEditorOptions {
   editable: boolean;
 }
 
+export interface EditorCursor {
+  line: number;
+  column: number;
+  /** Characters selected, 0 without a selection. */
+  selected: number;
+  /** The editor holding the cursor: the new side, or the old side in the split view. */
+  side: "old" | "new";
+}
+
+/** Editor options shared by both sides, set to VS Code's defaults where Monaco's differ. */
+const EDITOR_OPTIONS: Monaco.editor.IEditorOptions = {
+  automaticLayout: true,
+  minimap: { enabled: false },
+  scrollBeyondLastLine: false,
+  fontLigatures: false,
+  smoothScrolling: true,
+  padding: { top: 6, bottom: 6 },
+  fixedOverflowWidgets: true,
+  // Room for the review comment glyph, and a gap between the +/- signs and the code.
+  glyphMargin: true,
+  lineDecorationsWidth: 20,
+  lineNumbersMinChars: 3,
+  folding: true,
+  showFoldingControls: "mouseover",
+  renderLineHighlight: "line",
+  renderWhitespace: "selection",
+  stickyScroll: { enabled: true, defaultModel: "outlineModel", maxLineCount: 5 },
+  bracketPairColorization: { enabled: true },
+  guides: { indentation: true, bracketPairs: false },
+  scrollbar: {
+    verticalScrollbarSize: 10,
+    horizontalScrollbarSize: 10,
+    useShadows: false,
+  },
+  overviewRulerBorder: false,
+  mouseWheelZoom: false,
+  contextmenu: true,
+  links: true,
+};
+
 /** VS Code's diff editor, the way VS Code opens a changed file from Source Control. */
 export function useDiffEditor(
   monaco: MonacoApi | null,
@@ -54,7 +95,12 @@ export function useDiffEditor(
   options: DiffEditorOptions,
 ) {
   const [editor, setEditor] = useState<Monaco.editor.IStandaloneDiffEditor | null>(null);
-  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [cursor, setCursor] = useState<EditorCursor>({
+    line: 1,
+    column: 1,
+    selected: 0,
+    side: "new",
+  });
 
   useEffect(() => {
     if (!monaco) return;
@@ -65,9 +111,10 @@ export function useDiffEditor(
   useEffect(() => {
     const host = hostRef.current;
     if (!monaco || !host) return;
+    registerSemanticHighlighting(monaco);
     const created = monaco.editor.createDiffEditor(host, {
+      ...EDITOR_OPTIONS,
       theme: THEME_NAME,
-      automaticLayout: true,
       renderSideBySide: false,
       useInlineViewWhenSpaceIsLimited: true,
       renderSideBySideInlineBreakpoint: 700,
@@ -79,27 +126,37 @@ export function useDiffEditor(
         minimumLineCount: 4,
         revealLineCount: 20,
       },
-      renderMarginRevertIcon: true,
+      // VS Code's diff gutter: Revert Block (an arrow between the sides, a discard icon inline)
+      // and Revert Selection, shown while the new side is editable.
+      renderGutterMenu: true,
+      renderMarginRevertIcon: false,
+      enableSplitViewResizing: true,
+      renderIndicators: true,
       renderOverviewRuler: true,
       diffAlgorithm: "advanced",
       experimental: { showMoves: true, showEmptyDecorations: true },
-      stickyScroll: { enabled: true, defaultModel: "outlineModel" },
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
-      fontLigatures: false,
-      smoothScrolling: true,
-      padding: { top: 8, bottom: 8 },
-      fixedOverflowWidgets: true,
-      lineNumbersMinChars: 4,
+      // A global option: only the standalone constructors pass it to the configuration service,
+      // which the semantic tokens feature reads (the inner editors' updateOptions do not).
+      ...({ "semanticHighlighting.enabled": true } as object),
     });
     setEditor(created);
-    const cursorListener = created
-      .getModifiedEditor()
-      .onDidChangeCursorPosition((event) =>
-        setCursor({ line: event.position.lineNumber, column: event.position.column }),
-      );
+    const follow = (side: "old" | "new", target: Monaco.editor.ICodeEditor) =>
+      target.onDidChangeCursorSelection((event) => {
+        const model = target.getModel();
+        const selection = event.selection;
+        setCursor({
+          line: selection.positionLineNumber,
+          column: selection.positionColumn,
+          selected: model && !selection.isEmpty() ? model.getValueLengthInRange(selection) : 0,
+          side,
+        });
+      });
+    const listeners = [
+      follow("new", created.getModifiedEditor()),
+      follow("old", created.getOriginalEditor()),
+    ];
     return () => {
-      cursorListener.dispose();
+      for (const listener of listeners) listener.dispose();
       setEditor(null);
       created.setModel(null);
       created.dispose();
@@ -109,17 +166,22 @@ export function useDiffEditor(
   useEffect(() => {
     if (!editor) return;
     const wordWrap = options.wrapLines ? "on" : "off";
+    const shared = {
+      fontFamily: options.fontFamily,
+      fontSize: options.fontSize,
+      // VS Code's default line height for its default 14px font is 19px.
+      lineHeight: Math.round(options.fontSize * 1.4),
+      wordWrap,
+    } as const;
     editor.updateOptions({
       renderSideBySide: options.layout === "split",
       ignoreTrimWhitespace: options.hideWhitespace,
       hideUnchangedRegions: { enabled: options.collapseUnchanged },
-      fontFamily: options.fontFamily,
-      fontSize: options.fontSize,
-      lineHeight: Math.round(options.fontSize * 1.5),
       readOnly: !options.editable,
+      ...shared,
     });
-    editor.getOriginalEditor().updateOptions({ wordWrap });
-    editor.getModifiedEditor().updateOptions({ wordWrap });
+    editor.getOriginalEditor().updateOptions(shared);
+    editor.getModifiedEditor().updateOptions(shared);
   }, [editor, options]);
 
   return { editor, cursor };
@@ -169,7 +231,13 @@ export function useDiffModels(input: {
     setModelText(modified.model, texts.current.newText ?? "");
     editor.setModel({ original: original.model, modified: modified.model });
     setModels({ original: original.model, modified: modified.model });
+    // Like VS Code, a newly shown diff starts at its first change.
+    const firstDiff = editor.onDidUpdateDiff(() => {
+      firstDiff.dispose();
+      editor.revealFirstDiff();
+    });
     return () => {
+      firstDiff.dispose();
       setModels(null);
       editor.setModel(null);
       original.release();
@@ -180,10 +248,16 @@ export function useDiffModels(input: {
   // The working tree changed on disk (an agent's edit): follow it in place.
   const newText = input.newText;
   useEffect(() => {
-    if (models && editable && newText !== null) setModelText(models.modified, newText);
+    if (areLive(models) && editable && newText !== null) setModelText(models.modified, newText);
   }, [editable, models, newText]);
 
-  return models;
+  // Effects of the render that replaced the models still see the old ones, now disposed.
+  return models && !models.original.isDisposed() && !models.modified.isDisposed() ? models : null;
+}
+
+/** False for models a newer render already replaced; their effects must not touch them. */
+export function areLive(models: DiffModels | null): models is DiffModels {
+  return Boolean(models && !models.original.isDisposed() && !models.modified.isDisposed());
 }
 
 /** Edits go to the working tree buffer, which autosaves; Cmd+S saves now. F7 moves between changes. */
@@ -196,7 +270,7 @@ export function useEditorActions(input: {
 }) {
   const { monaco, editor, models, buffer, labels } = input;
   useEffect(() => {
-    if (!models || !buffer) return;
+    if (!areLive(models) || !buffer) return;
     const listener = models.modified.onDidChangeContent(() =>
       buffer.edit(models.modified.getValue()),
     );
@@ -266,7 +340,7 @@ export function useDiffLanguageServer(input: {
   }, [cwd, editable, language, monaco, plugin, serverId]);
 
   useEffect(() => {
-    if (!monaco || !connection || !models || !language) return;
+    if (!monaco || !connection || !areLive(models) || !language) return;
     return attachModel(monaco, models.modified, connection, language);
   }, [connection, language, models, monaco]);
 

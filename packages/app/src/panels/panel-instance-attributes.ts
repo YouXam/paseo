@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { usePaneContext } from "@/panels/pane-context";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { pinWorkspaceTab } from "@/workspace-tabs/preview";
 
 export interface PanelInstanceIdentity {
   serverId: string;
@@ -55,6 +56,9 @@ export function setPanelInstanceAttributes(
   }
   if (attributes.modified) attributesByPanel.set(key, attributes);
   else attributesByPanel.delete(key);
+  // Editing a preview tab keeps it, as in VS Code.
+  const workspaceKey = buildWorkspaceTabPersistenceKey(identity);
+  if (attributes.modified && workspaceKey) pinWorkspaceTab(workspaceKey, identity.tabId);
   attributesRevision += 1;
   for (const listener of listenersByPanel.get(key) ?? []) listener();
   for (const listener of allListeners) listener();

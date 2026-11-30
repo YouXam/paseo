@@ -1,22 +1,15 @@
-import type { HighlightStyle } from "@getpaseo/highlight";
 import type { Monaco } from "./types";
+import type { SemanticTokenType } from "./semantic-tokens";
 
+/** The app surfaces the editor sits on; syntax and diff colours follow VS Code instead. */
 export interface EditorAppearance {
   colorScheme: "light" | "dark";
   background: string;
   surface: string;
-  foreground: string;
-  foregroundMuted: string;
   border: string;
   accent: string;
-  selection: string;
-  cursor: string;
-  addition: string;
-  deletion: string;
-  warning: string;
   monoFont: string;
   codeFontSize: number;
-  syntax: Record<HighlightStyle, string>;
 }
 
 /** CSS colours Paseo's themes use (`#rgb`, `#rrggbb(aa)`, `rgb()`, `rgba()`) as `#rrggbb(aa)`. */
@@ -37,12 +30,7 @@ export function toHexColor(color: string): string | null {
     Math.max(0, Math.min(255, Math.round(Number(text))))
       .toString(16)
       .padStart(2, "0");
-  const alpha =
-    rgb[4] === undefined
-      ? ""
-      : Math.max(0, Math.min(255, Math.round(Number(rgb[4]) * 255)))
-          .toString(16)
-          .padStart(2, "0");
+  const alpha = rgb[4] === undefined ? "" : channel(String(Number(rgb[4]) * 255));
   return `#${channel(rgb[1]!)}${channel(rgb[2]!)}${channel(rgb[3]!)}${alpha}`;
 }
 
@@ -53,98 +41,108 @@ function withAlpha(color: string, alpha: number): string {
     .padStart(2, "0")}`;
 }
 
-/** Monarch token scopes mapped to the syntax roles Paseo's highlighter colours. */
-const TOKEN_ROLES: [string, HighlightStyle][] = [
-  ["comment", "comment"],
-  ["keyword", "keyword"],
-  ["string", "string"],
-  ["string.escape", "escape"],
-  ["number", "number"],
-  ["regexp", "regexp"],
-  ["type", "type"],
-  ["type.identifier", "type"],
-  ["constant", "literal"],
-  ["tag", "tag"],
-  ["metatag", "meta"],
-  ["annotation", "meta"],
-  ["attribute.name", "attribute"],
-  ["attribute.value", "string"],
-  ["variable", "variable"],
-  ["variable.predefined", "literal"],
-  ["predefined", "function"],
-  ["operator", "operator"],
-  ["delimiter", "punctuation"],
-  ["key", "property"],
-  ["string.key", "property"],
-  ["keyword.json", "literal"],
-];
+/** VS Code's Dark Modern and Light Modern syntax colours (the Dark+ and Light+ token rules). */
+export const VSCODE_SYNTAX: Record<"dark" | "light", Record<SemanticTokenType | "text", string>> = {
+  dark: {
+    text: "cccccc",
+    comment: "6a9955",
+    keyword: "569cd6",
+    control: "c586c0",
+    string: "ce9178",
+    number: "b5cea8",
+    regexp: "d16969",
+    escape: "d7ba7d",
+    constant: "4fc1ff",
+    function: "dcdcaa",
+    class: "4ec9b0",
+    namespace: "4ec9b0",
+    variable: "9cdcfe",
+    property: "9cdcfe",
+    decorator: "dcdcaa",
+    tag: "569cd6",
+    attribute: "9cdcfe",
+    heading: "569cd6",
+  },
+  light: {
+    text: "3b3b3b",
+    comment: "008000",
+    keyword: "0000ff",
+    control: "af00db",
+    string: "a31515",
+    number: "098658",
+    regexp: "811f3f",
+    escape: "ee0000",
+    constant: "0070c1",
+    function: "795e26",
+    class: "267f99",
+    namespace: "267f99",
+    variable: "001080",
+    property: "001080",
+    decorator: "795e26",
+    tag: "800000",
+    attribute: "e50000",
+    heading: "800000",
+  },
+};
 
+/**
+ * Monaco theme over VS Code's built-in `vs`/`vs-dark` (whose Monarch token colours are Dark+ and
+ * Light+). Rules named after semantic token types colour the Lezer tokens; diff colours are
+ * VS Code's defaults. Only the surfaces come from Paseo's theme, so the editor sits in the app.
+ */
 export function monacoTheme(appearance: EditorAppearance): Monaco.editor.IStandaloneThemeData {
+  const dark = appearance.colorScheme === "dark";
+  const syntax = VSCODE_SYNTAX[dark ? "dark" : "light"];
   const color = (value: string, fallback = "#808080") => toHexColor(value) ?? fallback;
-  // Light backgrounds show a tint more strongly; VS Code's light theme uses fainter diff colours.
-  const tint = appearance.colorScheme === "dark" ? 1 : 0.7;
-  const rules = TOKEN_ROLES.flatMap(([token, role]) => {
-    const foreground = toHexColor(appearance.syntax[role] ?? "");
-    return foreground ? [{ token, foreground: foreground.slice(1, 7) }] : [];
-  });
+  const rules: Monaco.editor.ITokenThemeRule[] = (
+    Object.keys(syntax) as (SemanticTokenType | "text")[]
+  )
+    .filter((type) => type !== "text")
+    .map((type) =>
+      type === "heading"
+        ? { token: type, foreground: syntax[type], fontStyle: "bold" }
+        : { token: type, foreground: syntax[type] },
+    );
   return {
-    base: appearance.colorScheme === "dark" ? "vs-dark" : "vs",
+    base: dark ? "vs-dark" : "vs",
     inherit: true,
-    rules: [
-      { token: "", foreground: color(appearance.foreground).slice(1, 7) },
-      {
-        token: "comment",
-        foreground: color(appearance.syntax.comment).slice(1, 7),
-        fontStyle: "italic",
-      },
-      ...rules,
-    ],
+    rules: [{ token: "", foreground: syntax.text }, ...rules],
     colors: {
       "editor.background": color(appearance.background),
-      "editor.foreground": color(appearance.foreground),
-      "editorLineNumber.foreground": withAlpha(appearance.foregroundMuted, 0.7),
-      "editorLineNumber.activeForeground": color(appearance.foreground),
-      "editorCursor.foreground": color(appearance.cursor),
-      "editor.selectionBackground": withAlpha(appearance.selection, 0.35),
-      "editor.inactiveSelectionBackground": withAlpha(appearance.selection, 0.2),
-      "editor.lineHighlightBackground": withAlpha(appearance.foreground, 0.04),
-      "editor.lineHighlightBorder": "#00000000",
+      "editor.foreground": `#${syntax.text}`,
       "editorGutter.background": color(appearance.background),
+      "editorLineNumber.foreground": "#6e7681",
+      "editorLineNumber.activeForeground": dark ? "#cccccc" : "#171184",
+      "editor.lineHighlightBackground": dark ? "#ffffff0a" : "#0000000a",
+      "editor.lineHighlightBorder": "#00000000",
+      "editorStickyScroll.background": color(appearance.background),
+      "editorStickyScroll.shadow": dark ? "#00000066" : "#00000022",
+      "editorStickyScrollHover.background": color(appearance.surface),
       "editorWidget.background": color(appearance.surface),
       "editorWidget.border": color(appearance.border),
       "editorHoverWidget.background": color(appearance.surface),
       "editorHoverWidget.border": color(appearance.border),
       "editorSuggestWidget.background": color(appearance.surface),
       "editorSuggestWidget.border": color(appearance.border),
-      "editorStickyScroll.background": color(appearance.background),
-      "editorStickyScroll.border": color(appearance.border),
-      "editorStickyScrollHover.background": color(appearance.surface),
-      "input.background": color(appearance.background),
-      "input.border": color(appearance.border),
-      focusBorder: withAlpha(appearance.accent, 0.6),
-      "scrollbarSlider.background": withAlpha(appearance.foregroundMuted, 0.2),
-      "scrollbarSlider.hoverBackground": withAlpha(appearance.foregroundMuted, 0.3),
-      "scrollbarSlider.activeBackground": withAlpha(appearance.foregroundMuted, 0.4),
-      "diffEditor.insertedLineBackground": withAlpha(appearance.addition, 0.14 * tint),
-      "diffEditor.insertedTextBackground": withAlpha(appearance.addition, 0.28 * tint),
-      "diffEditor.removedLineBackground": withAlpha(appearance.deletion, 0.12 * tint),
-      "diffEditor.removedTextBackground": withAlpha(appearance.deletion, 0.26 * tint),
-      "diffEditorGutter.insertedLineBackground": withAlpha(appearance.addition, 0.2 * tint),
-      "diffEditorGutter.removedLineBackground": withAlpha(appearance.deletion, 0.18 * tint),
-      "diffEditorOverview.insertedForeground": withAlpha(appearance.addition, 0.6),
-      "diffEditorOverview.removedForeground": withAlpha(appearance.deletion, 0.6),
-      "diffEditor.unchangedRegionBackground": color(appearance.surface),
-      "diffEditor.unchangedRegionForeground": color(appearance.foregroundMuted),
-      "diffEditor.unchangedCodeBackground": "#00000000",
-      "diffEditor.border": color(appearance.border),
-      "diffEditor.move.border": withAlpha(appearance.foregroundMuted, 0.5),
-      "editorError.foreground": color(appearance.deletion),
-      "editorWarning.foreground": color(appearance.warning),
-      "editorOverviewRuler.border": "#00000000",
+      "menu.background": color(appearance.surface),
+      "menu.border": color(appearance.border),
       "peekViewEditor.background": color(appearance.surface),
       "peekViewResult.background": color(appearance.background),
       "peekViewTitle.background": color(appearance.surface),
-      "peekView.border": withAlpha(appearance.accent, 0.6),
+      // VS Code's diff colours, with the whole-line tint lowered on dark surfaces so the changed
+      // words stand out from their lines.
+      ...(dark
+        ? {
+            "diffEditor.insertedLineBackground": "#9bb95526",
+            "diffEditor.removedLineBackground": "#ff000026",
+          }
+        : {}),
+      "diffEditor.unchangedRegionBackground": color(appearance.surface),
+      "diffEditor.unchangedRegionShadow": dark ? "#000000" : "#00000022",
+      "diffEditor.border": color(appearance.border),
+      "editorOverviewRuler.border": "#00000000",
+      focusBorder: withAlpha(appearance.accent, 0.6),
+      "scrollbar.shadow": "#00000000",
     },
   };
 }

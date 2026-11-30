@@ -58,6 +58,8 @@ import {
   type WorkspaceTabPresentation,
 } from "@/screens/workspace/workspace-tab-presentation";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { pinWorkspaceTab } from "@/workspace-tabs/preview";
 import {
   buildWorkspaceDesktopTabActions,
   type WorkspaceDesktopTabActions,
@@ -663,6 +665,17 @@ function useMiddleClickClose(onClose: () => void) {
   return ref;
 }
 
+/** Double-clicking a preview tab keeps it, as in VS Code. */
+function useDoubleClickPin(ref: React.RefObject<View | null>, pin: () => void) {
+  useEffect(() => {
+    if (isNative) return;
+    const node = ref.current as unknown as HTMLElement | null;
+    if (!node) return;
+    node.addEventListener("dblclick", pin);
+    return () => node.removeEventListener("dblclick", pin);
+  }, [pin, ref]);
+}
+
 function TabHandleContent({
   presentation,
   isHighlighted,
@@ -765,6 +778,13 @@ function TabChip({
   const middleClickRef = useMiddleClickClose(
     useCallback(() => void onCloseTab(tab.tabId), [onCloseTab, tab.tabId]),
   );
+  useDoubleClickPin(
+    middleClickRef,
+    useCallback(() => {
+      const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+      if (workspaceKey) pinWorkspaceTab(workspaceKey, tab.tabId);
+    }, [serverId, tab.tabId, workspaceId]),
+  );
   const isCompact = useIsCompactFormFactor();
   const [hovered, setHovered] = useState(false);
   // An active tab in a pane that does not have focus stays legible but quiet: it keeps the fill of
@@ -841,8 +861,12 @@ function TabChip({
     tab.target.kind === "new_tab" ? tab.tabId : buildDeterministicWorkspaceTabId(tab.target);
   const tabLabelSkeletonStyle = styles.tabLabelSkeleton;
   const tabLabelStyle = useMemo(
-    () => [styles.tabLabel, isHighlighted && styles.tabLabelActive],
-    [isHighlighted],
+    () => [
+      styles.tabLabel,
+      isHighlighted && styles.tabLabelActive,
+      presentation.preview && styles.tabLabelPreview,
+    ],
+    [isHighlighted, presentation.preview],
   );
 
   return (
@@ -1706,6 +1730,9 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
     userSelect: "none",
+  },
+  tabLabelPreview: {
+    fontStyle: "italic",
   },
   tabLabelMeasurements: {
     position: "absolute",

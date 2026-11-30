@@ -7,6 +7,27 @@ tree, the editor edits and autosaves that file and, for Python, talks to a langu
 Native keeps the canvas Changes view (`git/diff-document`); the Changes tree and commit diffs open
 `file_diff` only on web.
 
+## Tabs, review and chat
+
+- Single clicks in the Changes tree and commit diffs open a preview tab (italic title,
+  `workspace-tabs/preview.ts`); the next single click replaces it in place. Double-clicking the row
+  or the tab, or editing the file, keeps it. The row's double-click is read from the DOM
+  `dblclick` event: React Native Web does not report the second press reliably.
+- Review comments share the Changes view's draft (`useWorkingDiff`, same draft key), so comments
+  made in either view show in both and Send feedback sends them together. Only lines of Paseo's
+  hunks take a comment; they are what the review attachment quotes.
+- Threads are Monaco view zones with the shared `InlineReviewThread` portaled in. A zone reserves
+  the estimated height and then follows a `ResizeObserver`.
+- Selections go to the chat as composer attachments (Add to Chat, Cmd/Ctrl+L, the context menu).
+
+## Colours
+
+Syntax follows VS Code's Dark Modern and Light Modern, not Paseo's syntax palette. Monaco's Monarch
+grammars only tell keywords from identifiers, so `ide/monaco/semantic-tokens.ts` adds semantic
+tokens from Paseo's Lezer parsers (functions, classes, properties, modules, control flow). Monaco
+reads `semanticHighlighting.enabled` from its configuration service, which only the standalone
+constructor options reach; setting it on an inner editor has no effect.
+
 ## Where the data comes from
 
 The `paseo-ide` plugin (its own repository; install it on a host with `paseo plugin add <dir>`)

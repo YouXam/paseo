@@ -16,6 +16,7 @@ import {
   findPaneById,
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
+import { isPreviewTab, pinWorkspaceTab, resetPreviewTabs } from "@/workspace-tabs/preview";
 import {
   openPreferredWorkspacePreview,
   openPreferredWorkspaceTarget,
@@ -31,6 +32,52 @@ beforeEach(() => {
     layoutByWorkspace: {},
     explorerSidebarPaneIdByWorkspace: {},
     sidePaneIdByWorkspace: {},
+  });
+});
+
+describe("VS Code preview tabs", () => {
+  afterEach(resetPreviewTabs);
+  const preview = (path: string) =>
+    openPreferredWorkspacePreview({
+      workspaceKey: WORKSPACE_KEY,
+      serverId: "server-1",
+      workspaceId: "workspace-1",
+      explorerSidebarPaneId: null,
+      lastMainPaneId: null,
+      target: { kind: "file_diff", path },
+      source: "diffs",
+      preferences: DEFAULT_APP_SETTINGS.openInSidePane,
+    });
+  const openPaths = () =>
+    collectAllTabs(useWorkspaceLayoutStore.getState().layoutByWorkspace[WORKSPACE_KEY]!.root)
+      .map((tab) => (tab.target as { path?: string }).path)
+      .filter(Boolean);
+
+  it("reuses one preview tab for single clicks, and keeps a pinned one", () => {
+    useWorkspaceLayoutStore.getState().openTab({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "file", path: "README.md" },
+      intent: "reveal",
+    });
+    const first = preview("a.py");
+    expect(isPreviewTab(WORKSPACE_KEY, first!)).toBe(true);
+    const second = preview("b.py");
+    expect(openPaths()).toEqual(["README.md", "b.py"]);
+    pinWorkspaceTab(WORKSPACE_KEY, second!);
+    const third = preview("a.py");
+    expect(openPaths()).toEqual(["README.md", "b.py", "a.py"]);
+    expect(isPreviewTab(WORKSPACE_KEY, third!)).toBe(true);
+    expect(isPreviewTab(WORKSPACE_KEY, second!)).toBe(false);
+  });
+
+  it("does not replace an ordinary file tab", () => {
+    useWorkspaceLayoutStore.getState().openTab({
+      workspaceKey: WORKSPACE_KEY,
+      target: { kind: "file", path: "README.md" },
+      intent: "reveal",
+    });
+    preview("a.py");
+    expect(openPaths()).toEqual(["README.md", "a.py"]);
   });
 });
 

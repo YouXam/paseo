@@ -12,7 +12,14 @@ import {
 } from "@/stores/workspace-layout-store";
 import { getPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { workspaceTabTargetsEqual } from "@/workspace-tabs/identity";
-import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
+import {
+  isPreviewTab,
+  isPreviewableTarget,
+  pinWorkspaceTab,
+  recordPreviewOpen,
+  setPreviewTab,
+} from "@/workspace-tabs/preview";
+import type { WorkspaceTab, WorkspaceTabTarget } from "@/workspace-tabs/model";
 
 export type OpenInSidePaneSource = keyof OpenInSidePanePreferences;
 export type WorkspaceTargetOpenLocation = "main" | "side";
@@ -66,6 +73,7 @@ function resolveMainPane(input: {
 }
 
 function canReplacePreview(input: {
+  workspaceKey: string;
   serverId: string;
   workspaceId: string;
   tabId: string;
@@ -76,13 +84,43 @@ function canReplacePreview(input: {
     return input.currentTarget.kind === "working_diff";
   }
   return (
-    input.nextTarget.kind === "file" &&
-    input.currentTarget.kind === "file" &&
+    isPreviewableTarget(input.nextTarget) &&
+    isPreviewableTarget(input.currentTarget) &&
+    isPreviewTab(input.workspaceKey, input.tabId) &&
     !getPanelInstanceAttributes({
       serverId: input.serverId,
       workspaceId: input.workspaceId,
       tabId: input.tabId,
     }).modified
+  );
+}
+
+/**
+ * Like VS Code, the pane's preview tab is replaced wherever it is, keeping its position; the
+ * Changes view (working_diff) is reused only when it is the active tab.
+ */
+function findReplaceablePreview(input: {
+  workspaceKey: string;
+  serverId: string;
+  workspaceId: string;
+  activeTab: WorkspaceTab | null;
+  paneTabs: readonly WorkspaceTab[];
+  target: WorkspaceTabTarget;
+}): WorkspaceTab | null {
+  const candidates = input.activeTab ? [input.activeTab, ...input.paneTabs] : input.paneTabs;
+  return (
+    candidates.find(
+      (tab) =>
+        (tab === input.activeTab || isPreviewTab(input.workspaceKey, tab.tabId)) &&
+        canReplacePreview({
+          workspaceKey: input.workspaceKey,
+          serverId: input.serverId,
+          workspaceId: input.workspaceId,
+          tabId: tab.tabId,
+          currentTarget: tab.target,
+          nextTarget: input.target,
+        }),
+    ) ?? null
   );
 }
 
@@ -131,6 +169,18 @@ export function openWorkspaceTargetAtLocation(
   );
 }
 
+function paneTabsOf(workspaceKey: string, paneId: string) {
+  const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+  const pane = layout ? findPaneById(layout.root, paneId) : null;
+  const allTabs = layout ? collectAllTabs(layout.root) : [];
+  const paneTabs = (pane?.tabIds ?? []).flatMap((tabId) => {
+    const tab = allTabs.find((entry) => entry.tabId === tabId);
+    return tab ? [tab] : [];
+  });
+  const activeTab = paneTabs.find((tab) => tab.tabId === pane?.focusedTabId) ?? null;
+  return { paneTabs, activeTab };
+}
+
 /** Opens a tree selection while reusing an unmodified preview in its destination pane. */
 export function openPreferredWorkspacePreview(
   input: OpenPreferredWorkspacePreviewInput,
@@ -139,14 +189,18 @@ export function openPreferredWorkspacePreview(
   const store = useWorkspaceLayoutStore.getState();
   const layout = store.layoutByWorkspace[input.workspaceKey];
   if (!layout) return null;
-  const existing = collectAllTabs(layout.root).some((tab) =>
+  const existing = collectAllTabs(layout.root).find((tab) =>
     workspaceTabTargetsEqual(tab.target, input.target),
   );
+  if (existing) {
+    // Opening the shown item again right away is a double-click, which keeps its preview tab.
+    if (recordPreviewOpen(input.workspaceKey, existing.tabId)) {
+      pinWorkspaceTab(input.workspaceKey, existing.tabId);
+    }
+    return openPreferredWorkspaceTarget(input);
+  }
   // The sheet is already a single replaceable slot, so it needs no preview tab.
-  if (
-    existing ||
-    selectSheetTab(store, { workspaceKey: input.workspaceKey, target: input.target }) !== null
-  ) {
+  if (selectSheetTab(store, { workspaceKey: input.workspaceKey, target: input.target }) !== null) {
     return openPreferredWorkspaceTarget(input);
   }
 
@@ -160,36 +214,35 @@ export function openPreferredWorkspacePreview(
       ? store.ensureSidePane(input.workspaceKey)
       : mainPane?.id;
   if (!destinationPaneId) return null;
-  const nextLayout = useWorkspaceLayoutStore.getState().layoutByWorkspace[input.workspaceKey];
-  const destinationPane = nextLayout ? findPaneById(nextLayout.root, destinationPaneId) : null;
-  const activeTab = nextLayout
-    ? collectAllTabs(nextLayout.root).find((tab) => tab.tabId === destinationPane?.focusedTabId)
-    : null;
-  if (
-    activeTab &&
-    canReplacePreview({
-      serverId: input.serverId,
-      workspaceId: input.workspaceId,
-      tabId: activeTab.tabId,
-      currentTarget: activeTab.target,
-      nextTarget: input.target,
-    })
-  ) {
-    return revealWorkspaceTab(
-      input.workspaceKey,
-      store.replaceTab(input.workspaceKey, activeTab.tabId, input.target),
-    );
-  }
-  return revealWorkspaceTab(
-    input.workspaceKey,
-    store.openTab({
+  const { paneTabs, activeTab } = paneTabsOf(input.workspaceKey, destinationPaneId);
+  const replaceable = findReplaceablePreview({
+    workspaceKey: input.workspaceKey,
+    serverId: input.serverId,
+    workspaceId: input.workspaceId,
+    activeTab,
+    paneTabs,
+    target: input.target,
+  });
+  let tabId: string | null;
+  if (replaceable) {
+    tabId = store.replaceTab(input.workspaceKey, replaceable.tabId, input.target);
+    if (tabId !== replaceable.tabId) setPreviewTab(input.workspaceKey, replaceable.tabId, false);
+  } else {
+    tabId = store.openTab({
       workspaceKey: input.workspaceKey,
       target: input.target,
-      intent: "reveal",
+      // A replaced preview keeps its tab id, which is the deterministic id of the file it first
+      // showed; a new preview gets its own id so the two can never collide.
+      intent: isPreviewableTarget(input.target) ? "new" : "reveal",
       placement: { mode: "pane", paneId: destinationPaneId },
       parentTabId: input.parentTabId ?? activeTab?.tabId ?? undefined,
-    }),
-  );
+    });
+  }
+  if (tabId && isPreviewableTarget(input.target)) {
+    setPreviewTab(input.workspaceKey, tabId, true);
+    recordPreviewOpen(input.workspaceKey, tabId);
+  }
+  return revealWorkspaceTab(input.workspaceKey, tabId);
 }
 
 /**

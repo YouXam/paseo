@@ -11,6 +11,8 @@ import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import { usePanelInstanceAttributes } from "@/panels/panel-instance-attributes";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { useIsPreviewTab } from "@/workspace-tabs/preview";
 
 export interface WorkspaceTabPresentation {
   key: string;
@@ -19,6 +21,8 @@ export interface WorkspaceTabPresentation {
   subtitle: string;
   tooltip: string;
   modified: boolean;
+  /** A preview tab, replaced by the next single-click open; shown in italics. */
+  preview: boolean;
   showCloseButton: boolean;
   titleState: "ready" | "loading";
   icon: React.ComponentType<PanelIconProps>;
@@ -71,6 +75,10 @@ function WorkspaceTabPresentationResolverInner({
     tabId: tab.tabId,
   });
   const attributes = usePanelInstanceAttributes({ serverId, workspaceId, tabId: tab.tabId });
+  const preview = useIsPreviewTab(
+    buildWorkspaceTabPersistenceKey({ serverId, workspaceId }),
+    tab.tabId,
+  );
 
   const presentation = useMemo(
     () => ({
@@ -80,6 +88,7 @@ function WorkspaceTabPresentationResolverInner({
       subtitle: descriptor.subtitle,
       tooltip: descriptor.tooltip,
       modified: attributes.modified,
+      preview,
       showCloseButton: registration.showCloseButton,
       titleState: descriptor.titleState,
       icon: descriptor.icon,
@@ -95,6 +104,7 @@ function WorkspaceTabPresentationResolverInner({
       tab.key,
       tab.kind,
       attributes.modified,
+      preview,
       registration.showCloseButton,
     ],
   );
