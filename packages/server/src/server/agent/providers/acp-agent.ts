@@ -121,6 +121,7 @@ import {
   type ProviderRuntimeSettings,
 } from "../provider-launch-config.js";
 import { renderPromptAttachmentAsText } from "../prompt-attachments.js";
+import { adaptPromptContent } from "../prompt-content-fallback.js";
 import { appendOrReplaceGrowingAssistantMessage, runProviderTurn } from "./provider-runner.js";
 import { resolveResumeProcessCwd } from "./resume-process-cwd.js";
 import {
@@ -1997,6 +1998,17 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     if (this.activeForegroundTurnId) {
       throw new Error("A foreground turn is already active");
     }
+    // ACP agents take images only when they advertise it; otherwise the image goes as a file path.
+    const promptContent =
+      typeof prompt === "string"
+        ? prompt
+        : await adaptPromptContent(prompt, {
+            images: this.agentCapabilities?.promptCapabilities?.image === true,
+            attachments: false,
+          });
+    if (this.activeForegroundTurnId) {
+      throw new Error("A foreground turn is already active");
+    }
 
     this.deliverTranslatedEvents(this.flushPendingUserMessage());
     const turnId = randomUUID();
@@ -2016,7 +2028,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       .prompt({
         sessionId: this.sessionId,
         messageId,
-        prompt: toACPContentBlocks(prompt),
+        prompt: toACPContentBlocks(promptContent),
       })
       .then((response) => {
         this.handlePromptResponse(response, turnId);

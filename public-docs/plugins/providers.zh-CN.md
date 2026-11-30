@@ -170,7 +170,11 @@ emit({ type: "session.ready", requestId: input.requestId, sessionId: input.sessi
 
 ## 完成第一段提示词 {#complete-the-first-prompt}
 
-从消息类提示词开始。声明 `prompt.message`，把内容传给原生 Agent，并发布由此产生的生命周期：
+从消息类提示词开始。声明 `prompt.message`，把内容传给原生 Agent，并发布由此产生的生命周期。
+
+除非声明了更多能力，内容都是文本。声明 `prompt.image` 后，图片以 `image` 片段传入；不声明时，Paseo 会把图片存成文件，以文本形式传入路径。声明 `prompt.attachment` 后，评审意见、issue、PR 和上传的文件以结构化片段传入；不声明时，它们以渲染后的文本传入，其中包含文件路径。
+
+示例：
 
 ```ts
 const turnId = crypto.randomUUID();

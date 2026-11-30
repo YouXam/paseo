@@ -1616,6 +1616,71 @@ describe("PluginAgentClientRegistry", () => {
     }
   });
 
+  test.each([
+    { name: "without attachment support", capabilities: ["prompt.message"], structured: false },
+    {
+      name: "with attachment support",
+      capabilities: ["prompt.message", "prompt.attachment"],
+      structured: true,
+    },
+  ])("sends a review attachment to a provider $name", async ({ capabilities, structured }) => {
+    const harness = createProviderHarness({
+      capabilities,
+      handleInput: async (input, emit) => {
+        if (input.type !== "session.prompt") return false;
+        emit({
+          type: "session.prompt_result",
+          sessionId: input.sessionId,
+          clientMessageId: input.prompt.clientMessageId,
+          result: { type: "turn", turnId: "turn-1" },
+        });
+        return true;
+      },
+    });
+    const registry = new PluginAgentClientRegistry(createTestLogger());
+    registry.replace([harness.registration]);
+    const session = await registry.clients()[harness.registration.id]!.createSession({
+      provider: harness.registration.id,
+      cwd: "/tmp",
+    });
+    try {
+      await session.startTurn([
+        { type: "text", text: "please fix" },
+        {
+          type: "review",
+          mimeType: "application/paseo-review",
+          cwd: "/repo",
+          mode: "uncommitted",
+          comments: [
+            {
+              filePath: "a.py",
+              side: "new",
+              lineNumber: 3,
+              body: "Use a generator",
+              context: {
+                hunkHeader: "@@ -1 +1 @@",
+                targetLine: { oldLineNumber: null, newLineNumber: 3, type: "add", content: "x" },
+                lines: [{ oldLineNumber: null, newLineNumber: 3, type: "add", content: "x" }],
+              },
+            },
+          ],
+        },
+      ]);
+      const prompt = harness.inputs.find((input) => input.type === "session.prompt");
+      const content =
+        prompt?.type === "session.prompt" && prompt.prompt.input.type === "message"
+          ? prompt.prompt.input.content
+          : [];
+      expect(content.map((part) => part.type)).toEqual(
+        structured ? ["text", "review"] : ["text", "text"],
+      );
+      if (!structured) expect(JSON.stringify(content[1])).toContain("Use a generator");
+    } finally {
+      await session.close();
+      registry.replace([]);
+    }
+  });
+
   test("returns unavailable when steering a provider without prompt.steer capability", async () => {
     const harness = createProviderHarness({
       capabilities: [
