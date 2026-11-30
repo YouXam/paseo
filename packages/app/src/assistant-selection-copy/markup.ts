@@ -1,20 +1,26 @@
-/**
- * FORK: the `dataSet` builders and `TRAILING_CODE_LINE_BREAKS` below survive.
- * Upstream also exports the `MARKDOWN_COPY_*_ATTRIBUTE` attribute names for its
- * selection-to-Markdown serializer; this fork deleted that serializer (see
- * `surface.tsx`), so the names had no reader left.
- *
- * The attributes themselves still get stamped onto the rendered tree by
- * `message.tsx` and are asserted by the browser e2e suite. Keeping them is what
- * lets this fork leave `message.tsx` alone across upstream merges.
- */
+export const MARKDOWN_COPY_TAG_ATTRIBUTE = "data-paseo-markdown-tag";
+export const MARKDOWN_COPY_IGNORE_ATTRIBUTE = "data-paseo-markdown-ignore";
+export const MARKDOWN_COPY_LIST_MARKER_ATTRIBUTE = "data-paseo-markdown-list-marker";
+export const MARKDOWN_COPY_UNWRAP_ATTRIBUTE = "data-paseo-markdown-unwrap";
+/** A link Paseo recognized in the reply text, as opposed to one the Markdown wrote. */
+export const MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE = "data-paseo-markdown-recognized-link";
+export const MARKDOWN_COPY_LIST_START_ATTRIBUTE = "data-paseo-markdown-list-start";
+export const MARKDOWN_COPY_LANGUAGE_ATTRIBUTE = "data-paseo-markdown-language";
+export const MARKDOWN_COPY_FENCE_SOURCE_ATTRIBUTE = "data-paseo-markdown-fence-source";
+export const MARKDOWN_COPY_ALIGN_ATTRIBUTE = "data-paseo-markdown-align";
+export const MARKDOWN_COPY_SRC_ATTRIBUTE = "data-paseo-markdown-src";
+export const MARKDOWN_COPY_ALT_ATTRIBUTE = "data-paseo-markdown-alt";
+/** Set by the Markdown library's web admonition renderer on the box and on its generated title. */
+export const MARKDOWN_ADMONITION_TYPE_ATTRIBUTE = "data-enrm-admonition-type";
+export const MARKDOWN_ADMONITION_TITLE_ATTRIBUTE = "data-enrm-admonition-title";
 
 /**
  * Trailing line breaks, with any indentation that followed the last one.
  *
- * The copy button strips these because pasting a trailing newline into a terminal
- * runs the last line. A fence body always ends in one, and ends in several when the
- * author left blank lines before the closing fence.
+ * Both ways of copying code strip these, for the same reason: pasting a trailing
+ * newline into a terminal runs the last line. A fence body always ends in one, and
+ * ends in several when the author left blank lines before the closing fence; a
+ * selection picks one up whenever it overshoots the end of a rendered line.
  */
 export const TRAILING_CODE_LINE_BREAKS = /(\r?\n[ \t]*)+$/;
 

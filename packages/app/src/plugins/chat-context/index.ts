@@ -120,7 +120,6 @@ export function createPluginChatContext(input: {
         agentId,
         text,
         attachments: [...attachments],
-        encodeImages: async () => [],
         submission: createMessageSubmissionWriter(serverId),
         activeTurnBehavior,
         activeTurnId:
