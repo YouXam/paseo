@@ -33,6 +33,7 @@ import {
   useLanguageServer,
   useMonaco,
 } from "@/ide/editor/monaco-editor";
+import { useVimMode } from "@/ide/editor/vim.web";
 import { acquireModel, languageForPath, setModelText } from "@/ide/monaco/models";
 import { registerSemanticHighlighting } from "@/ide/monaco/semantic-provider";
 import type { EditorAppearance } from "@/ide/monaco/theme";
@@ -183,6 +184,10 @@ function SourceEditor(props: {
   });
   const symbols = useBreadcrumbSymbols(model, editor.cursor, path);
   const instance = editor.instance;
+  const { settings } = useAppSettings();
+  const [vimStatus, setVimStatus] = useState<HTMLDivElement | null>(null);
+  const save = useCallback(() => void buffer.save(), [buffer]);
+  useVimMode({ editor: instance, enabled: settings.vimKeybindings, statusNode: vimStatus, save });
   const revealLine = useCallback(
     (line: number) => {
       instance?.revealLineInCenterIfOutsideViewport(line);
@@ -223,6 +228,7 @@ function SourceEditor(props: {
           language={language}
           lspState={lspState}
           saveState={snapshot}
+          vimStatusRef={settings.vimKeybindings ? setVimStatus : undefined}
           testIDPrefix="file-editor"
         />
       </RetainedView>

@@ -121,6 +121,7 @@
     "micromark-util-decode-string": "2.0.1",
     "mnemonic-id": "^3.2.7",
     "monaco-editor": "0.58.0",
+    "monaco-vim": "0.4.4",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",

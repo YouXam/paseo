@@ -70,13 +70,8 @@ export function TextFilePanel(props: TextFilePanelProps) {
   return <ReadonlyTextFile {...props} presentation={presentation} />;
 }
 
-/**
- * On web, files open in the IDE editor (Monaco, with the project's language server). Vim
- * keybindings keep the CodeMirror editor: Paseo's Monaco has no vim mode.
- */
+/** On web, files open in the IDE editor (Monaco); CodeMirror shows when Monaco fails to load. */
 function WebEditableTextFile(props: TextFilePanelProps) {
-  const { settings } = useAppSettings();
-  if (settings.vimKeybindings) return <EditableTextFile {...props} />;
   return <IdeTextFile {...props} fallback={EditableTextFile} />;
 }
 

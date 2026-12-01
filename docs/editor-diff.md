@@ -10,8 +10,10 @@ On web, files and changed files open in Monaco, the editor VS Code uses (`packag
 - A text file up to 1 MiB opens in the file editor (`file-panels/source/ide-text-file.web.tsx`),
   with breadcrumbs, VS Code's status bar and the same autosaving `FileEditorModel` buffer as the
   CodeMirror editor. Markdown and HTML keep Preview|Source. The CodeMirror editor still shows when
-  Vim keybindings are on, since Paseo's Monaco has no Vim mode, and when Monaco fails to load.
-  Native and larger files keep the read-only source view.
+  Monaco fails to load. Native and larger files keep the read-only source view.
+- Vim keybindings (Settings, Chat & panes, Editor) apply to both through `monaco-vim`
+  (`ide/editor/vim.web.ts`); the mode and the `:` command line show at the left of the status
+  bar, and `:w` saves.
 
 Both talk to the project's language server for Python. `ide/editor/` holds what they share: editor
 options, the theme, breadcrumbs, the status bar and the language server hook.
@@ -96,6 +98,9 @@ Monaco is not bundled by Metro. `scripts/copy-monaco.mjs` copies its prebuilt AM
 - The editor host carries `data-pmono`. The app-wide UI font rule otherwise overrides Monaco's
   code font and its codicon icon font.
 - One model per URI (`acquireModel`): two tabs may show the same file.
+- `copy-monaco.mjs` also copies `monaco-vim`'s UMD build to `public/monaco/<version>/`. Imported
+  through Metro, it would bundle Monaco's ESM build; as a plain script loaded after Monaco it
+  reads the global `monaco`.
 
 ## Language servers
 

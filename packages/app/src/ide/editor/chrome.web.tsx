@@ -176,6 +176,7 @@ export function EditorStatusBar({
   language,
   lspState,
   saveState,
+  vimStatusRef,
   testIDPrefix,
 }: {
   monaco: MonacoApi | null;
@@ -187,6 +188,8 @@ export function EditorStatusBar({
   lspState: LspState | null;
   /** The buffer's state, or null for a read-only editor. */
   saveState: FileEditorSnapshot | null;
+  /** With Vim keybindings, the node monaco-vim shows its mode and `:` command line in. */
+  vimStatusRef?: (node: HTMLDivElement | null) => void;
   /** "file-diff" gives file-diff-status, file-diff-problems, file-diff-lsp-status, … */
   testIDPrefix: string;
 }) {
@@ -206,6 +209,15 @@ export function EditorStatusBar({
     cursor.selected > 0 ? ` ${t("panels.fileDiff.selected", { count: cursor.selected })}` : "";
   return (
     <View style={styles.statusBar} testID={`${testIDPrefix}-status`}>
+      {vimStatusRef ? (
+        <Text style={styles.statusText} numberOfLines={1}>
+          <div
+            ref={vimStatusRef}
+            className="paseo-vim-status"
+            data-testid={`${testIDPrefix}-vim-status`}
+          />
+        </Text>
+      ) : null}
       {lspState ? (
         <PressHighlight
           accessibilityRole="button"

@@ -1,21 +1,26 @@
-// Copies Monaco's prebuilt AMD editor into public/ for the web diff view. Metro does not bundle
-// Monaco (CSS imports and web workers); the app loads it from these static files on first use.
+// Copies Monaco's prebuilt AMD editor into public/ for the web editors, with monaco-vim's UMD
+// build beside it. Metro does not bundle Monaco (CSS imports and web workers), and monaco-vim
+// would pull Monaco's ESM build into the app bundle; the app loads both from these static files.
 import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 // The package exports no package.json, so find it the way Node finds node_modules.
-let packageJson = null;
-for (let directory = app; !packageJson; directory = dirname(directory)) {
-  const candidate = join(directory, "node_modules", "monaco-editor", "package.json");
-  if (existsSync(candidate)) packageJson = candidate;
-  else if (dirname(directory) === directory) throw new Error("monaco-editor is not installed");
+function packageDirectory(name) {
+  for (let directory = app; ; directory = dirname(directory)) {
+    const candidate = join(directory, "node_modules", name, "package.json");
+    if (existsSync(candidate)) return dirname(candidate);
+    if (dirname(directory) === directory) throw new Error(`${name} is not installed`);
+  }
 }
-const { version } = JSON.parse(readFileSync(packageJson, "utf8"));
-const target = join(app, "public", "monaco", version, "vs");
+const monacoPackage = packageDirectory("monaco-editor");
+const { version } = JSON.parse(readFileSync(join(monacoPackage, "package.json"), "utf8"));
+const root = join(app, "public", "monaco", version);
+const vim = join(root, "monaco-vim.js");
 
-if (existsSync(join(target, "loader.js"))) process.exit(0);
+if (existsSync(join(root, "vs", "loader.js")) && existsSync(vim)) process.exit(0);
 rmSync(join(app, "public", "monaco"), { recursive: true, force: true });
-cpSync(join(dirname(packageJson), "min", "vs"), target, { recursive: true });
-console.log(`Copied Monaco ${version} to public/monaco/${version}/vs`);
+cpSync(join(monacoPackage, "min", "vs"), join(root, "vs"), { recursive: true });
+cpSync(join(packageDirectory("monaco-vim"), "dist", "monaco-vim.umd.js"), vim);
+console.log(`Copied Monaco ${version} and monaco-vim to public/monaco/${version}`);

@@ -37,6 +37,7 @@ import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
 import { Breadcrumbs, EditorStatusBar, useBreadcrumbSymbols } from "@/ide/editor/chrome.web";
 import { appearanceFromTheme, useLanguageServer, useMonaco } from "@/ide/editor/monaco-editor";
+import { useVimMode } from "@/ide/editor/vim.web";
 import { languageForPath } from "@/ide/monaco/models";
 import type { OutlineSymbol } from "@/ide/monaco/outline";
 import type { EditorAppearance } from "@/ide/monaco/theme";
@@ -115,6 +116,11 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     [t],
   );
   useEditorActions({ monaco, editor, models, buffer: sources.buffer, labels: actionLabels });
+  const [vimStatus, setVimStatus] = useState<HTMLDivElement | null>(null);
+  const vimEnabled = settings.vimKeybindings && sources.editable;
+  const buffer = sources.buffer;
+  const save = useCallback(() => void buffer?.save(), [buffer]);
+  useVimMode({ editor: modifiedEditor, enabled: vimEnabled, statusNode: vimStatus, save });
   const lspState = useLanguageServer({
     serverId,
     cwd,
@@ -236,6 +242,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         language={language}
         lspState={lspState}
         saveState={sources.bufferSnapshot}
+        vimStatusRef={vimEnabled ? setVimStatus : undefined}
         testIDPrefix="file-diff"
       />
     </View>
