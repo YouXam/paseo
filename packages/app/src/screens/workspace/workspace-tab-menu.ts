@@ -169,6 +169,14 @@ function getCloseButtonTestId(tab: WorkspaceTabDescriptor): string {
   if (tab.target.kind === "new_tab") {
     return `workspace-new-tab-close-${tab.tabId}`;
   }
+  if (
+    tab.target.kind === "search" ||
+    tab.target.kind === "problems" ||
+    tab.target.kind === "source_control" ||
+    tab.target.kind === "git_history"
+  ) {
+    return `workspace-${tab.target.kind}-close`;
+  }
   return `workspace-file-close-${encodeFilePathForPathSegment(tab.target.path)}`;
 }
 

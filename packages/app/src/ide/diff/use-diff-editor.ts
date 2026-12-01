@@ -151,6 +151,8 @@ export function useDiffModels(input: {
   editable: boolean;
   oldText: string | null;
   newText: string | null;
+  /** Names an old side that is not the comparison's, such as the file as it was when viewed. */
+  originalRevision?: string;
 }): { models: DiffModels | null; shown: boolean } {
   const { monaco, editor, data, path, oldPath, language, editable } = input;
   const [models, setModels] = useState<DiffModels | null>(null);
@@ -161,7 +163,7 @@ export function useDiffModels(input: {
   const ready = input.oldText !== null && input.newText !== null;
   const newRev = editable ? WORKTREE : data?.newRev;
   const root = data?.root;
-  const oldRev = data?.oldRev ?? "empty";
+  const oldRev = input.originalRevision ?? data?.oldRev ?? "empty";
 
   useEffect(() => {
     if (!monaco || !editor || !root || !newRev || !ready) return;

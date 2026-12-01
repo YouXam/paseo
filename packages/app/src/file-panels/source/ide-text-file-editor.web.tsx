@@ -13,7 +13,15 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
-import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
+import { Ellipsis } from "lucide-react-native";
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
+import { extraMutedIconColorMapping } from "@/components/ui/icon-color";
+import {
+  PaneContentToolbar,
+  ToolbarButton,
+  ToolbarControls,
+  paneContentToolbarIconSize,
+} from "@/components/ui/pane-content-toolbar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAppSettings } from "@/hooks/use-settings";
 import {
@@ -33,6 +41,13 @@ import {
   useLanguageServer,
   useMonaco,
 } from "@/ide/editor/monaco-editor";
+import {
+  EditorExtrasMenuItems,
+  OutlineToggleButton,
+  useEditorExtras,
+  type EditorExtras,
+} from "@/ide/editor/editor-extras.web";
+import { OutlinePanel, useOutlineVisible } from "@/ide/editor/outline-panel.web";
 import { useVimMode } from "@/ide/editor/vim.web";
 import { acquireModel, languageForPath, setModelText } from "@/ide/monaco/models";
 import { registerSemanticHighlighting } from "@/ide/monaco/semantic-provider";
@@ -51,6 +66,8 @@ import {
 } from "./retained";
 import type { TextFileView } from "./toolbar";
 import { useFileConflict } from "./use-file-conflict";
+
+const ThemedEllipsis = withUnistyles(Ellipsis);
 
 type IdeTextFileProps = TextFilePanelProps & { fallback: ComponentType<TextFilePanelProps> };
 
@@ -188,10 +205,24 @@ function SourceEditor(props: {
   const [vimStatus, setVimStatus] = useState<HTMLDivElement | null>(null);
   const save = useCallback(() => void buffer.save(), [buffer]);
   useVimMode({ editor: instance, enabled: settings.vimKeybindings, statusNode: vimStatus, save });
-  const revealLine = useCallback(
-    (line: number) => {
+  const navigation = useEditorNavigation();
+  const extras = useEditorExtras({
+    monaco,
+    editor: instance,
+    model,
+    plugin,
+    cwd: workspaceRoot,
+    filePath: file.path,
+    language,
+    enabled: workspaceRoot !== null,
+    onOpenCommit: navigation.openCommit,
+    onOpenHistory: navigation.openHistory,
+  });
+  const outlineVisible = useOutlineVisible((state) => state.visible);
+  const revealPosition = useCallback(
+    (line: number, column = 1) => {
       instance?.revealLineInCenterIfOutsideViewport(line);
-      instance?.setPosition({ lineNumber: line, column: 1 });
+      instance?.setPosition({ lineNumber: line, column });
       instance?.focus();
     },
     [instance],
@@ -202,23 +233,34 @@ function SourceEditor(props: {
       <EditorTitle
         path={path}
         symbols={props.active ? symbols : []}
-        onRevealLine={revealLine}
+        onRevealLine={revealPosition}
         view={props.view}
         onViewChange={props.onViewChange}
+        extras={props.active ? extras : null}
       />
       {props.conflict ? <FileConflictAlert state={props.conflict} /> : null}
       {props.children}
       <RetainedView active={props.active}>
-        <View style={styles.editor}>
-          {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its fonts. */}
-          <div
-            ref={editor.setHost}
-            data-pmono=""
-            data-testid="file-source-editor"
-            aria-label={`Source editor for ${params.path}`}
-            style={HOST_STYLE}
-          />
-          {model ? null : <FilePanelLoading />}
+        <View style={styles.body}>
+          <View style={styles.editor}>
+            {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its fonts. */}
+            <div
+              ref={editor.setHost}
+              data-pmono=""
+              data-testid="file-source-editor"
+              aria-label={`Source editor for ${params.path}`}
+              style={HOST_STYLE}
+            />
+            {model ? null : <FilePanelLoading />}
+          </View>
+          {outlineVisible ? (
+            <OutlinePanel
+              model={model}
+              path={path}
+              cursorLine={editor.cursor.line}
+              onReveal={revealPosition}
+            />
+          ) : null}
         </View>
         <EditorStatusBar
           monaco={monaco}
@@ -242,14 +284,17 @@ function EditorTitle({
   onRevealLine,
   view,
   onViewChange,
+  extras,
 }: {
   path: string;
   symbols: ReturnType<typeof useBreadcrumbSymbols>;
   onRevealLine(line: number): void;
   view: TextFileView | undefined;
   onViewChange: ((view: TextFileView) => void) | undefined;
+  extras: EditorExtras | null;
 }) {
   const { t } = useTranslation();
+  const iconSize = paneContentToolbarIconSize(false);
   const views = useMemo(
     () => [
       {
@@ -281,6 +326,19 @@ function EditorTitle({
           testID="file-preview-mode"
           options={views}
         />
+      ) : null}
+      {extras ? (
+        <ToolbarControls>
+          <OutlineToggleButton iconSize={iconSize} testID="file-editor-outline" />
+          <DropdownMenu>
+            <ToolbarButton kind="menu" label={t("panels.fileDiff.more")} testID="file-editor-more">
+              <ThemedEllipsis size={iconSize} uniProps={extraMutedIconColorMapping} />
+            </ToolbarButton>
+            <DropdownMenuContent align="end" width={260} testID="file-editor-more-menu">
+              <EditorExtrasMenuItems extras={extras} testIDPrefix="file-editor" />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ToolbarControls>
       ) : null}
     </PaneContentToolbar>
   );
@@ -410,6 +468,21 @@ function useRevealLocation(
   }, [editor, lineEnd, lineStart, model, revision]);
 }
 
+/** Commits and file histories open in tabs of the pane. */
+function useEditorNavigation() {
+  const pane = useOptionalPaneContext();
+  const openTab = pane?.openTab;
+  const openCommit = useCallback(
+    (sha: string) => openTab?.({ kind: "commit_diff", sha }),
+    [openTab],
+  );
+  const openHistoryTab = useCallback(
+    (path: string) => openTab?.({ kind: "git_history", path }),
+    [openTab],
+  );
+  return { openCommit, openHistory: openTab ? openHistoryTab : null };
+}
+
 /** Go to Definition and references into other project files open them in a tab. */
 function useOpenWorkspaceFile() {
   const pane = useOptionalPaneContext();
@@ -442,7 +515,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[3],
     paddingRight: theme.spacing[2],
   },
-  editor: { flex: 1, minHeight: 0, position: "relative" },
+  body: { flex: 1, minHeight: 0, flexDirection: "row" },
+  editor: { flex: 1, minHeight: 0, minWidth: 0, position: "relative" },
   centerState: {
     flex: 1,
     alignItems: "center",

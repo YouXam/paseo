@@ -14,7 +14,9 @@ import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
-import { useViewedFiles } from "./use-viewed-files";
+import { useIdePlugin } from "@/ide/plugin";
+import { useViewedFiles, viewedSnapshotKey } from "./use-viewed-files";
+import { saveViewedSnapshot } from "./viewed-snapshots";
 
 interface UseWorkingDiffOptions {
   serverId: string;
@@ -101,9 +103,17 @@ export function useWorkingDiff({
     baseRef,
   });
 
+  const captureSnapshot = useViewedSnapshotCapture({
+    serverId,
+    cwd,
+    diffMode,
+    baseRef,
+    reviewDraftKey,
+  });
   const viewedFiles = useViewedFiles({
     scope: reviewDraftKey,
     files,
+    onMarked: captureSnapshot,
     ready: diffSettled({ enabled, isGit, isDiffLoading, diffPayloadError, diffTooLarge }),
   });
 
@@ -135,7 +145,46 @@ export function useWorkingDiff({
     reviewAttachment,
     reviewFeedback,
     viewedFiles,
+    reviewDraftKey,
   };
+}
+
+/**
+ * Keeps what a file looked like when it was marked viewed, so the editor diff can show the changes
+ * since. The `paseo-ide` plugin reads it; without the plugin there is no snapshot.
+ */
+function useViewedSnapshotCapture(input: {
+  serverId: string;
+  cwd: string;
+  diffMode: "uncommitted" | "base" | "all";
+  baseRef: string | undefined;
+  reviewDraftKey: string;
+}) {
+  const plugin = useIdePlugin(input.serverId);
+  const { cwd, diffMode, baseRef, reviewDraftKey } = input;
+  return useCallback(
+    (path: string, fingerprint: string) => {
+      if (!plugin) return;
+      void plugin
+        .diffSides({
+          cwd,
+          path,
+          oldPath: null,
+          comparison: { kind: "working", mode: diffMode, baseRef: baseRef ?? null },
+          includeWorktree: true,
+        })
+        .then((sides) => {
+          if (sides.new?.status === "text")
+            saveViewedSnapshot(
+              viewedSnapshotKey(reviewDraftKey, path, fingerprint),
+              sides.new.content,
+            );
+          return undefined;
+        })
+        .catch(() => undefined);
+    },
+    [baseRef, cwd, diffMode, plugin, reviewDraftKey],
+  );
 }
 
 /** The diff is loaded and lists every changed file. */

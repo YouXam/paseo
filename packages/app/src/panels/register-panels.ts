@@ -7,6 +7,12 @@ import {
 } from "@/panels/diff-panel";
 import { draftPanelRegistration } from "@/panels/draft-panel";
 import { fileDiffPanelRegistration } from "@/panels/file-diff-panel";
+import {
+  gitHistoryPanelRegistration,
+  problemsPanelRegistration,
+  searchPanelRegistration,
+  sourceControlPanelRegistration,
+} from "@/panels/ide-panels";
 import { filePanelRegistration } from "@/panels/file-panel";
 import { filesPanelRegistration } from "@/panels/files-panel";
 import { registerPanel } from "@/panels/panel-registry";
@@ -35,6 +41,10 @@ export function ensurePanelsRegistered(): void {
   registerPanel(pullRequestPanelRegistration);
   registerPanel(commitDiffPanelRegistration);
   registerPanel(fileDiffPanelRegistration);
+  registerPanel(searchPanelRegistration);
+  registerPanel(problemsPanelRegistration);
+  registerPanel(sourceControlPanelRegistration);
+  registerPanel(gitHistoryPanelRegistration);
   registerPanel(workingDiffPanelRegistration);
   registerPanel(changesTreePanelRegistration);
   registerPanel(pluginPanelRegistration);

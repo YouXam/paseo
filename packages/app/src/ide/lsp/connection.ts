@@ -78,6 +78,12 @@ const CLIENT_CAPABILITIES = {
       contextSupport: true,
     },
     rename: { prepareSupport: true },
+    codeAction: {
+      codeActionLiteralSupport: {
+        codeActionKind: { valueSet: ["quickfix", "refactor", "source", "source.organizeImports"] },
+      },
+      isPreferredSupport: true,
+    },
     publishDiagnostics: { relatedInformation: false, tagSupport: { valueSet: [1, 2] } },
   },
   window: { workDoneProgress: false, showMessage: {} },

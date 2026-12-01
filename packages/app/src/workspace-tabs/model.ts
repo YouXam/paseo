@@ -28,6 +28,13 @@ export interface WorkspaceFileDiffTabTarget {
   sha?: string;
 }
 
+/** A branch's history, or one file's, following renames (web). */
+export interface WorkspaceGitHistoryTabTarget {
+  kind: "git_history";
+  /** Relative to the repository root; the whole branch without. */
+  path?: string;
+}
+
 export type PluginWorkspaceTabTarget =
   | {
       kind: "plugin";
@@ -53,6 +60,11 @@ export type WorkspaceTabTarget =
   | { kind: "changes_tree" }
   | { kind: "files" }
   | { kind: "pull_request" }
+  // FORK: the web IDE's Explorer views and history.
+  | { kind: "search" }
+  | { kind: "problems" }
+  | { kind: "source_control" }
+  | WorkspaceGitHistoryTabTarget
   | WorkspaceFileTabTarget
   | WorkspaceWorkingDiffTabTarget
   | WorkspaceFileDiffTabTarget

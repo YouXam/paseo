@@ -22,6 +22,29 @@ Both load on first use from their own chunk (`ide/lazy-editors.web.ts`). Cloudfl
 serves the web app, refuses assets over 25 MiB, and the main bundle sits just under that; keep
 large web-only features out of it the same way.
 
+## Editor tools and IDE views
+
+The `paseo-ide` plugin runs the project's tools; the app only talks to it (`ide/plugin.ts`).
+
+- Formatting, Organize Imports and quick fixes come from ruff in the project's environment
+  (`.venv`, `venv`, `env`, then PATH), black when ruff is missing (`ide/editor/code-tools.web.ts`).
+  Ruff's diagnostics are markers of their own (`source: ruff`); their fixes are code actions built
+  from ruff's edits. Pyright's code actions pass through only when they carry a single-file edit.
+- Definitions outside the project, such as standard library stubs, are dropped: Monaco throws when
+  it previews or opens a target it has no model of.
+- Linux input methods take Ctrl+. for their emoji picker, so the quick fix may never reach the
+  page there; the marker hover offers the same fixes.
+- The Outline, Go to Symbol and sticky scroll use the language server's symbols when one is
+  attached, else Paseo's Lezer outline (`ide/monaco/outline.ts`).
+- Current-line blame and file history call `git blame --contents -` and `git log --follow` through
+  the plugin, so unsaved edits line up and renames are followed.
+- Search, Problems, Source Control and History are panel kinds (`panels/ide-panels.tsx`). Search
+  runs ripgrep with VS Code's include and exclude syntax; ripgrep's include globs override
+  `.gitignore`, so the plugin drops ignored files itself. Problems runs pyright's and ruff's
+  command lines as a job: the first call starts it and later calls collect it, because a check can
+  outlast the daemon's 30 s plugin RPC deadline. Source Control commits through Paseo's own commit
+  action; with nothing staged it commits every change, like VS Code's smart commit.
+
 ## Tabs, review and chat
 
 - Single clicks in the Changes tree and commit diffs open a preview tab (italic title,
@@ -45,7 +68,9 @@ large web-only features out of it the same way.
   hunk text, not a flag: when the diff differs the file is no longer viewed and shows as changed
   since viewed, and a diff that changes back is viewed again. Line numbers are left out of the
   hash, so an edit elsewhere that only moves a hunk keeps the mark. Marks live in the review
-  draft's scope (workspace, comparison, whitespace) on this device. The Changes document collapses
+  draft's scope (workspace, comparison, whitespace) on this device. Marking also keeps the file's
+  text in IndexedDB (`git/viewed-snapshots.web.ts`), so a file changed since viewed can show only
+  the changes since; localStorage's few megabytes would not hold file texts. The Changes document collapses
   viewed files and expands files that changed since; the canvas headers leave room at their
   trailing edge for the checkbox (`viewedHeaderInset`). Next unviewed in the editor diff follows
   the Changes tree's order.

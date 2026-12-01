@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Globe, SquarePen, SquareTerminal } from "lucide-react-native";
 import invariant from "tiny-invariant";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { isWeb } from "@/constants/platform";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { pluginIconComponent } from "@/plugins/icons";
 import { useInstalledPlugins } from "@/plugins/registry";
@@ -57,7 +58,7 @@ export interface WorkspaceTabLaunchItem {
 }
 
 export interface WorkspaceTabLaunchGroup {
-  id: "tabs" | "plugin-panels" | "terminal-profiles";
+  id: "tabs" | "ide-views" | "plugin-panels" | "terminal-profiles";
   label: string | null;
   items: readonly WorkspaceTabLaunchItem[];
   accessory?: { id: string; label: string; run: () => void };
@@ -221,6 +222,8 @@ export function useWorkspaceTabLaunchCatalog(input: {
 
     const profiles = resolveTerminalProfiles(config?.terminalProfiles);
     const groups: WorkspaceTabLaunchGroup[] = [{ id: "tabs", label: null, items: tabItems }];
+    const ideItems = isWeb && !isCompact ? ideViewLaunchItems({ t, host, launchSelection }) : [];
+    if (ideItems.length > 0) groups.push({ id: "ide-views", label: null, items: ideItems });
     if (pluginItems.length > 0) {
       groups.push({ id: "plugin-panels", label: null, items: pluginItems });
     }
@@ -264,6 +267,30 @@ export function useWorkspaceTabLaunchCatalog(input: {
     serverId,
     t,
   ]);
+}
+
+/** FORK: the web IDE's views: Search, Problems and Source Control. */
+const IDE_VIEW_KINDS = ["search", "problems", "source_control"] as const;
+
+function ideViewLaunchItems(input: {
+  t: ReturnType<typeof useTranslation>["t"];
+  host: PaneHost;
+  launchSelection: (selection: NewTabSelection) => WorkspaceTabLaunchItem["launch"];
+}): WorkspaceTabLaunchItem[] {
+  return IDE_VIEW_KINDS.flatMap((kind) => {
+    if (!panelSupportsHost(kind, input.host)) return [];
+    const presentation = getLaunchPresentation(kind);
+    return [
+      {
+        id: `ide:${kind}`,
+        label: presentation.label(input.t),
+        Icon: presentation.icon,
+        disabled: false,
+        panelKind: kind,
+        launch: input.launchSelection({ kind: "target", target: { kind } }),
+      },
+    ];
+  });
 }
 
 export { getBuiltInLaunchOrder } from "./internal/catalog";

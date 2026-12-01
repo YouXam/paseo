@@ -9,6 +9,7 @@ import {
   Columns2,
   Ellipsis,
   FileSymlink,
+  History,
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,7 @@ import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/
 import { useToast } from "@/contexts/toast-context";
 import type { FileEditorModel, FileEditorSnapshot } from "@/file-panels/source/editor/model";
 import { diffTreeFileOrder } from "@/git/diff-tree";
-import type { ViewedFiles } from "@/git/use-viewed-files";
+import { viewedSnapshotKey, type ViewedFiles } from "@/git/use-viewed-files";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
 import { nextUnviewedPath } from "@/git/viewed-files";
 import { ViewedToggle, viewedToggleState, type ViewedToggleState } from "@/git/viewed-toggle";
@@ -37,7 +38,15 @@ import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
 import { Breadcrumbs, EditorStatusBar, useBreadcrumbSymbols } from "@/ide/editor/chrome.web";
 import { appearanceFromTheme, useLanguageServer, useMonaco } from "@/ide/editor/monaco-editor";
+import {
+  EditorExtrasMenuItems,
+  OutlineToggleButton,
+  type EditorExtras,
+} from "@/ide/editor/editor-extras.web";
+import { OutlinePanel, useOutlineVisible } from "@/ide/editor/outline-panel.web";
 import { useVimMode } from "@/ide/editor/vim.web";
+import { useDiffExtras } from "./diff-extras.web";
+import { useSinceViewedKey, useSinceViewedState, type SinceViewed } from "./since-viewed";
 import { languageForPath } from "@/ide/monaco/models";
 import type { OutlineSymbol } from "@/ide/monaco/outline";
 import type { EditorAppearance } from "@/ide/monaco/theme";
@@ -62,6 +71,7 @@ const ThemedColumns = withUnistyles(Columns2);
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedOpenFile = withUnistyles(FileSymlink);
 const ThemedNextFile = withUnistyles(ChevronsDown);
+const ThemedSinceViewed = withUnistyles(History);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -94,6 +104,8 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   });
   const { editor, cursor } = useDiffEditor(monaco, hostRef, appearance, editorOptions);
   const language = monaco ? languageForPath(monaco, target.path) : "plaintext";
+  const since = useSinceViewedState();
+  const sinceViewed = since.value;
   const { models, shown } = useDiffModels({
     monaco,
     editor,
@@ -102,8 +114,8 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     oldPath: sources.oldPath,
     language,
     editable: sources.editable,
-    oldText: sources.oldText,
     newText: sources.newText,
+    ...oldSide(sinceViewed, since.key, sources.oldText),
   });
   const modifiedModel = sideModel(models, "new");
   const modifiedEditor = useMemo(() => editor?.getModifiedEditor() ?? null, [editor]);
@@ -116,11 +128,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     [t],
   );
   useEditorActions({ monaco, editor, models, buffer: sources.buffer, labels: actionLabels });
-  const [vimStatus, setVimStatus] = useState<HTMLDivElement | null>(null);
-  const vimEnabled = settings.vimKeybindings && sources.editable;
-  const buffer = sources.buffer;
-  const save = useCallback(() => void buffer?.save(), [buffer]);
-  useVimMode({ editor: modifiedEditor, enabled: vimEnabled, statusNode: vimStatus, save });
+  const vim = useDiffVim(modifiedEditor, sources, settings.vimKeybindings);
   const lspState = useLanguageServer({
     serverId,
     cwd,
@@ -145,7 +153,22 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     models,
     split: preferences.layout === "split",
     hideWhitespace: preferences.hideWhitespace,
+    // The review quotes the comparison's hunks, which the since-viewed view does not show.
+    commentable: !sinceViewed.active,
   });
+  useSinceViewedKey(since, review.viewed?.sinceViewedKey ?? null);
+  const extras = useDiffExtras({
+    monaco,
+    editor: modifiedEditor,
+    model: modifiedModel,
+    plugin,
+    cwd,
+    root: sources.data?.root ?? null,
+    path: target.path,
+    language,
+    editable: sources.editable,
+  });
+  const outlineVisible = useOutlineVisible((state) => state.visible);
 
   const goToChange = useCallback(
     (direction: "next" | "previous") => {
@@ -189,7 +212,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         path={target.path}
         oldPath={sources.oldPath}
         symbols={symbols}
-        comparison={comparisonLabel(t, sources.comparison)}
+        comparison={diffComparisonLabel(t, sinceViewed, sources.comparison)}
         layout={preferences.layout}
         wrapLines={preferences.wrapLines}
         hideWhitespace={preferences.hideWhitespace}
@@ -205,34 +228,46 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         onOpenChanges={onOpenChanges}
         viewed={review.viewed}
         onOpenFileDiff={props.onOpenFileDiff}
+        sinceViewed={sinceViewed}
+        extras={extras}
       />
       {sources.buffer && sources.bufferSnapshot?.status === "conflict" ? (
         <ConflictBanner buffer={sources.buffer} snapshot={sources.bufferSnapshot} />
       ) : null}
-      <View style={styles.body}>
-        {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its code and icon fonts. */}
-        <div
-          ref={hostRef}
-          data-pmono=""
-          data-testid="file-diff-editor"
-          style={shown ? HOST_STYLE : HIDDEN_HOST_STYLE}
-        />
-        {review.zones}
-        {unavailable || loading ? (
-          <View style={styles.overlay}>
-            {unavailable ? (
-              <>
-                <Text style={styles.overlayText}>{unavailable}</Text>
-                <Button size="sm" variant="outline" onPress={onOpenChanges}>
-                  {t("panels.fileDiff.openChanges")}
-                </Button>
-              </>
-            ) : (
-              <ThemedLoadingSpinner size="small" uniProps={mutedIconColorMapping} />
-            )}
-          </View>
+      <View style={styles.row}>
+        <View style={styles.body}>
+          {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its code and icon fonts. */}
+          <div
+            ref={hostRef}
+            data-pmono=""
+            data-testid="file-diff-editor"
+            style={shown ? HOST_STYLE : HIDDEN_HOST_STYLE}
+          />
+          {review.zones}
+          {unavailable || loading ? (
+            <View style={styles.overlay}>
+              {unavailable ? (
+                <>
+                  <Text style={styles.overlayText}>{unavailable}</Text>
+                  <Button size="sm" variant="outline" onPress={onOpenChanges}>
+                    {t("panels.fileDiff.openChanges")}
+                  </Button>
+                </>
+              ) : (
+                <ThemedLoadingSpinner size="small" uniProps={mutedIconColorMapping} />
+              )}
+            </View>
+          ) : null}
+          {review.feedback}
+        </View>
+        {outlineVisible ? (
+          <OutlinePanel
+            model={modifiedModel}
+            path={target.path}
+            cursorLine={cursor.side === "new" ? cursor.line : 0}
+            onReveal={extras.revealModified}
+          />
         ) : null}
-        {review.feedback}
       </View>
       <EditorStatusBar
         monaco={monaco}
@@ -242,11 +277,37 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         language={language}
         lspState={lspState}
         saveState={sources.bufferSnapshot}
-        vimStatusRef={vimEnabled ? setVimStatus : undefined}
+        vimStatusRef={vim}
         testIDPrefix="file-diff"
       />
     </View>
   );
+}
+
+/** The old side the models show: the comparison's, or the file as it was when viewed. */
+function oldSide(sinceViewed: SinceViewed, key: string | null, comparisonText: string | null) {
+  if (!sinceViewed.active) return { oldText: comparisonText };
+  return { oldText: sinceViewed.text, originalRevision: `viewed-${key?.split("\0").pop()}` };
+}
+
+function diffComparisonLabel(t: Translate, sinceViewed: SinceViewed, comparison: IdeComparison) {
+  return sinceViewed.active
+    ? t("panels.fileDiff.sinceViewedComparison")
+    : comparisonLabel(t, comparison);
+}
+
+/** Vim on the new side while it is the working tree; the status bar's slot for its mode. */
+function useDiffVim(
+  editor: Monaco.editor.ICodeEditor | null,
+  sources: ReturnType<typeof useDiffSources>,
+  vimKeybindings: boolean,
+) {
+  const [statusNode, setStatusNode] = useState<HTMLDivElement | null>(null);
+  const enabled = vimKeybindings && sources.editable;
+  const buffer = sources.buffer;
+  const save = useCallback(() => void buffer?.save(), [buffer]);
+  useVimMode({ editor, enabled, statusNode, save });
+  return enabled ? setStatusNode : undefined;
 }
 
 function sideModel(models: DiffModels | null, side: "old" | "new") {
@@ -268,6 +329,8 @@ function useDiffReviewAndChat(input: {
   models: DiffModels | null;
   split: boolean;
   hideWhitespace: boolean;
+  /** Comments go on the comparison's lines; off while the old side is something else. */
+  commentable: boolean;
 }) {
   const { t } = useTranslation();
   const { serverId, workspaceId, cwd, path, monaco, editor, models, comparison } = input;
@@ -289,8 +352,8 @@ function useDiffReviewAndChat(input: {
     enabled: reviewable,
   });
   const targets = useMemo(
-    () => buildReviewTargets(reviewable ? input.file : null),
-    [input.file, reviewable],
+    () => buildReviewTargets(reviewable && input.commentable ? input.file : null),
+    [input.commentable, input.file, reviewable],
   );
   const actions = reviewable ? working.reviewActions : null;
   const modelsKey = models
@@ -361,6 +424,7 @@ function useDiffReviewAndChat(input: {
     viewedFiles: reviewable ? working.viewedFiles : null,
     files: working.files,
     path,
+    scope: working.reviewDraftKey,
   });
   return { zones, feedback, viewed };
 }
@@ -370,14 +434,18 @@ function useFileViewed(input: {
   viewedFiles: ViewedFiles | null;
   files: ReturnType<typeof useWorkingDiff>["files"];
   path: string;
+  scope: string;
 }) {
-  const { viewedFiles, files, path } = input;
+  const { viewedFiles, files, path, scope } = input;
   const order = useMemo(() => diffTreeFileOrder(files), [files]);
   const setViewed = viewedFiles?.setViewed;
   const state = viewedFiles?.ready ? viewedToggleState(viewedFiles, path) : null;
   const toggle = useCallback(() => setViewed?.(path, state !== "viewed"), [path, setViewed, state]);
   const next = viewedFiles?.ready ? nextUnviewedPath(order, path, viewedFiles.viewed) : null;
-  return state ? { state, toggle, next } : null;
+  const mark = state === "changed" ? viewedFiles?.markOf(path) : undefined;
+  // What the file looked like when it was viewed, for "Changes since viewed".
+  const sinceViewedKey = mark ? viewedSnapshotKey(scope, path, mark) : null;
+  return state ? { state, toggle, next, sinceViewedKey } : null;
 }
 
 /**
@@ -484,6 +552,8 @@ interface DiffToolbarProps {
   /** The file's Viewed checkbox, in the working comparisons. */
   viewed: { state: ViewedToggleState; toggle(): void; next: string | null } | null;
   onOpenFileDiff(path: string): void;
+  sinceViewed: SinceViewed;
+  extras: EditorExtras;
 }
 
 /** VS Code's editor title: breadcrumbs on the left, the diff editor's actions on the right. */
@@ -517,6 +587,16 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
             onOpenFileDiff={props.onOpenFileDiff}
             iconSize={iconSize}
           />
+        ) : null}
+        {props.viewed?.state === "changed" && props.sinceViewed.available ? (
+          <ToolbarButton
+            label={t("panels.fileDiff.sinceViewed")}
+            selected={props.sinceViewed.active}
+            testID="file-diff-since-viewed"
+            onPress={props.sinceViewed.toggle}
+          >
+            <ThemedSinceViewed size={iconSize} uniProps={extraMutedIconColorMapping} />
+          </ToolbarButton>
         ) : null}
         <ToolbarButton
           label={t("panels.fileDiff.previousChange")}
@@ -553,6 +633,7 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
         >
           <ThemedOpenFile size={iconSize} uniProps={extraMutedIconColorMapping} />
         </ToolbarButton>
+        <OutlineToggleButton iconSize={iconSize} testID="file-diff-outline" />
         <DropdownMenu>
           <ToolbarButton kind="menu" label={t("panels.fileDiff.more")} testID="file-diff-more">
             <ThemedEllipsis size={iconSize} uniProps={extraMutedIconColorMapping} />
@@ -589,6 +670,7 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
             <DropdownMenuItem onSelect={props.onOpenChanges} testID="file-diff-open-changes">
               {t("panels.fileDiff.openChanges")}
             </DropdownMenuItem>
+            <EditorExtrasMenuItems extras={props.extras} testIDPrefix="file-diff" />
           </DropdownMenuContent>
         </DropdownMenu>
       </ToolbarControls>
@@ -733,7 +815,8 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomColor: theme.colors.border,
   },
   bannerText: { flex: 1, color: theme.colors.foreground, fontSize: theme.fontSize.sm },
-  body: { flex: 1, minHeight: 0, position: "relative" },
+  row: { flex: 1, minHeight: 0, flexDirection: "row" },
+  body: { flex: 1, minHeight: 0, minWidth: 0, position: "relative" },
   overlay: {
     position: "absolute",
     top: 0,

@@ -61,7 +61,14 @@ function normalizeSimpleWorkspaceTabTarget(value: WorkspaceTabTarget): Workspace
     case "changes_tree":
     case "files":
     case "pull_request":
+    case "search":
+    case "problems":
+    case "source_control":
       return { kind: value.kind };
+    case "git_history": {
+      const path = trimNonEmpty(value.path)?.replace(/\\/g, "/");
+      return path ? { kind: "git_history", path } : { kind: "git_history" };
+    }
     case "setup": {
       const workspaceId = trimNonEmpty(value.workspaceId);
       return workspaceId ? { kind: "setup", workspaceId } : null;
@@ -156,6 +163,10 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "pull_request" && right.kind === "pull_request") {
     return true;
   }
+  if (isIdeViewKind(left.kind) && left.kind === right.kind) return true;
+  if (left.kind === "git_history" && right.kind === "git_history") {
+    return left.path === right.path;
+  }
   if (left.kind === "setup" && right.kind === "setup") {
     return left.workspaceId === right.workspaceId;
   }
@@ -242,6 +253,7 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
   if (target.kind === "changes_tree" || target.kind === "files" || target.kind === "pull_request") {
     return target.kind;
   }
+  if (isIdeViewTarget(target)) return ideViewTabId(target);
   if (target.kind === "plugin") {
     const identity = `${target.pluginId.length}_${target.pluginId}_${target.panelId.length}_${target.panelId}`;
     return target.context === "workspace"
@@ -318,4 +330,24 @@ function trimOptionalString(value: string | null | undefined): string | null {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** FORK: the web IDE's Explorer views, one per workspace. */
+function isIdeViewKind(kind: WorkspaceTabTarget["kind"]): boolean {
+  return kind === "search" || kind === "problems" || kind === "source_control";
+}
+
+type IdeViewTarget = Extract<
+  WorkspaceTabTarget,
+  { kind: "search" | "problems" | "source_control" | "git_history" }
+>;
+
+/** FORK: the web IDE's views. */
+export function isIdeViewTarget(target: WorkspaceTabTarget): target is IdeViewTarget {
+  return isIdeViewKind(target.kind) || target.kind === "git_history";
+}
+
+function ideViewTabId(target: IdeViewTarget): string {
+  if (target.kind !== "git_history") return target.kind;
+  return target.path ? `git_history_${target.path}` : "git_history";
 }

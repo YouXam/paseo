@@ -23,6 +23,15 @@ function fakePlugin() {
     wake?.();
   };
   const plugin: IdePlugin = {
+    format: vi.fn(),
+    lint: vi.fn(),
+    problems: vi.fn(),
+    search: vi.fn(),
+    replace: vi.fn(),
+    gitStatus: vi.fn(),
+    gitStage: vi.fn(),
+    gitLog: vi.fn(),
+    gitBlame: vi.fn(),
     diffSides: vi.fn(),
     fileAtRev: vi.fn(async () => ({ status: "text" as const, content: "x = 1\n" })),
     lspOpen: vi.fn(async () => {

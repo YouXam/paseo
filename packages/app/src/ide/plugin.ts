@@ -45,6 +45,127 @@ export interface IdeLspPoll {
   exit: { code: number | null; stderr: string } | null;
 }
 
+export type IdeFormatResult =
+  | { status: "formatted"; content: string; tool: string }
+  | { status: "unavailable"; reason: string }
+  | { status: "failed"; message: string };
+
+/** One-based lines; columns count characters. */
+export interface IdePosition {
+  line: number;
+  column: number;
+}
+
+export interface IdeLintDiagnostic {
+  code: string | null;
+  message: string;
+  start: IdePosition;
+  end: IdePosition;
+  url: string | null;
+  fix: {
+    message: string | null;
+    applicability: string;
+    edits: { content: string; start: IdePosition; end: IdePosition }[];
+  } | null;
+}
+
+export type IdeLintResult =
+  | { status: "linted"; tool: string; diagnostics: IdeLintDiagnostic[] }
+  | { status: "unavailable"; reason: string }
+  | { status: "failed"; message: string };
+
+export interface IdeProblem {
+  path: string;
+  severity: "error" | "warning" | "info";
+  message: string;
+  source: string;
+  code: string | null;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+export type IdeProblemsResult =
+  | { status: "running"; startedAt: number }
+  | {
+      status: "done";
+      root: string;
+      checkedAt: number;
+      problems: IdeProblem[];
+      tools: { name: string; ran: boolean; note: string | null }[];
+      truncated: boolean;
+    };
+
+export interface IdeSearchQuery {
+  query: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  include: string;
+  exclude: string;
+  useIgnoreFiles: boolean;
+}
+
+export interface IdeSearchMatch {
+  line: number;
+  preview: string;
+  previewStart: number;
+  previewEnd: number;
+  column: number;
+  length: number;
+}
+
+export type IdeSearchResult =
+  | {
+      status: "done";
+      root: string;
+      files: { path: string; matches: IdeSearchMatch[] }[];
+      matchCount: number;
+      truncated: boolean;
+    }
+  | { status: "invalid"; message: string }
+  | { status: "unavailable"; reason: string };
+
+export interface IdeGitStatusEntry {
+  path: string;
+  oldPath: string | null;
+  status: "M" | "A" | "D" | "R" | "U" | "C" | "T";
+}
+
+export interface IdeGitStatus {
+  root: string;
+  /** Absent from plugins before HEAD was reported. */
+  head?: string | null;
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  staged: IdeGitStatusEntry[];
+  unstaged: IdeGitStatusEntry[];
+  conflicts: IdeGitStatusEntry[];
+}
+
+export interface IdeGitCommit {
+  sha: string;
+  shortSha: string;
+  author: string;
+  email: string;
+  time: number;
+  subject: string;
+  parents: string[];
+  path: string | null;
+  change: string | null;
+}
+
+export type IdeGitBlame =
+  | {
+      status: "blamed";
+      commits: { sha: string; author: string; time: number; subject: string }[];
+      lines: number[];
+    }
+  | { status: "untracked" };
+
 export interface IdePlugin {
   diffSides(input: {
     cwd: string;
@@ -58,6 +179,30 @@ export interface IdePlugin {
   lspSend(input: { sessionId: string; messages: unknown[] }): Promise<{ alive: boolean }>;
   lspPoll(input: { sessionId: string; cursor: number }): Promise<IdeLspPoll>;
   lspClose(input: { sessionId: string }): Promise<{ ok: true }>;
+  format(input: {
+    cwd: string;
+    path: string;
+    content: string;
+    action: "format" | "organize_imports";
+  }): Promise<IdeFormatResult>;
+  lint(input: { cwd: string; path: string; content: string }): Promise<IdeLintResult>;
+  problems(input: { cwd: string; refresh: boolean }): Promise<IdeProblemsResult>;
+  search(input: { cwd: string; search: IdeSearchQuery }): Promise<IdeSearchResult>;
+  replace(input: {
+    cwd: string;
+    search: IdeSearchQuery;
+    replacement: string;
+    targets: { path: string; matches?: { line: number; column: number }[] }[];
+  }): Promise<{ replaced: number; files: number; failures: string[] }>;
+  gitStatus(input: { cwd: string }): Promise<IdeGitStatus>;
+  gitStage(input: { cwd: string; paths: string[]; stage: boolean }): Promise<{ ok: true }>;
+  gitLog(input: {
+    cwd: string;
+    path: string | null;
+    skip: number;
+    limit: number;
+  }): Promise<{ commits: IdeGitCommit[]; hasMore: boolean }>;
+  gitBlame(input: { cwd: string; path: string; content: string | null }): Promise<IdeGitBlame>;
 }
 
 export function createIdePlugin(
@@ -70,6 +215,21 @@ export function createIdePlugin(
     lspSend: (input) => invoke("ide.lsp.send", input) as Promise<{ alive: boolean }>,
     lspPoll: (input) => invoke("ide.lsp.poll", input) as Promise<IdeLspPoll>,
     lspClose: (input) => invoke("ide.lsp.close", input) as Promise<{ ok: true }>,
+    format: (input) => invoke("ide.python.format", input) as Promise<IdeFormatResult>,
+    lint: (input) => invoke("ide.python.lint", input) as Promise<IdeLintResult>,
+    problems: (input) => invoke("ide.problems", input) as Promise<IdeProblemsResult>,
+    search: (input) => invoke("ide.search", input) as Promise<IdeSearchResult>,
+    replace: (input) =>
+      invoke("ide.replace", input) as Promise<{
+        replaced: number;
+        files: number;
+        failures: string[];
+      }>,
+    gitStatus: (input) => invoke("ide.git.status", input) as Promise<IdeGitStatus>,
+    gitStage: (input) => invoke("ide.git.stage", input) as Promise<{ ok: true }>,
+    gitLog: (input) =>
+      invoke("ide.git.log", input) as Promise<{ commits: IdeGitCommit[]; hasMore: boolean }>,
+    gitBlame: (input) => invoke("ide.git.blame", input) as Promise<IdeGitBlame>,
   };
 }
 

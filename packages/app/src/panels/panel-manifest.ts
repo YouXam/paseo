@@ -110,6 +110,19 @@ const filesParams = z.strictObject({
     .optional(),
 });
 
+function ideView<K extends "search" | "problems" | "source_control">(kind: K): PanelManifest<K> {
+  return {
+    kind,
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: true,
+    oneTabPerInstance: true,
+    compactSheet: null,
+    resourceKey: () => kind,
+    public: null,
+  };
+}
+
 const manifests = {
   new_tab: {
     kind: "new_tab",
@@ -281,6 +294,20 @@ const manifests = {
     compactSheet: null,
     resourceKey: (target) => (target.sha ? `${target.sha}:${target.path}` : target.path),
     // FORK: the editor diff view is web-only and not part of the plugin panel API.
+    public: null,
+  },
+  // FORK: the web IDE's views; web-only and not part of the plugin panel API.
+  search: ideView("search"),
+  problems: ideView("problems"),
+  source_control: ideView("source_control"),
+  git_history: {
+    kind: "git_history",
+    supportedHosts: ["main", "explorer"],
+    showCloseButton: true,
+    singleton: false,
+    oneTabPerInstance: true,
+    compactSheet: null,
+    resourceKey: (target) => target.path ?? "",
     public: null,
   },
   plugin: {

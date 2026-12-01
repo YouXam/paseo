@@ -19,6 +19,11 @@ const registered = new WeakSet<object>();
 type OpenLocation = (uri: string, range: LspRange | null) => boolean;
 const openers = new Map<string, OpenLocation>();
 
+/** A language server serves the model, so its own outline and fixes apply. */
+export function isLspAttached(model: Monaco.editor.ITextModel): boolean {
+  return attached.has(normalizeUri(model.uri.toString()));
+}
+
 function connectionFor(model: Monaco.editor.ITextModel): LspConnection | null {
   const connection = attached.get(normalizeUri(model.uri.toString()))?.connection;
   return connection && connection.getState().status === "ready" ? connection : null;
@@ -66,6 +71,37 @@ function toMarkdown(
       return [{ value: entry.value.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, "\\$&") }];
     return [{ value: entry.value }];
   });
+}
+
+interface LspTextEdit {
+  range: LspRange;
+  newText: string;
+}
+
+interface LspWorkspaceEdit {
+  changes?: Record<string, LspTextEdit[]>;
+  documentChanges?: { textDocument?: { uri: string }; edits?: LspTextEdit[] }[];
+}
+
+interface LspCodeAction {
+  title: string;
+  kind?: string;
+  isPreferred?: boolean;
+  edit?: LspWorkspaceEdit;
+}
+
+/** The edits a workspace edit makes to `uri`, or null when it also edits other files. */
+function editsFor(edit: LspWorkspaceEdit, uri: string): LspTextEdit[] | null {
+  const byUri = new Map<string, LspTextEdit[]>();
+  for (const [target, edits] of Object.entries(edit.changes ?? {}))
+    byUri.set(normalizeUri(target), edits);
+  for (const change of edit.documentChanges ?? []) {
+    if (!change.textDocument || !change.edits) return null;
+    const target = normalizeUri(change.textDocument.uri);
+    byUri.set(target, [...(byUri.get(target) ?? []), ...change.edits]);
+  }
+  if ([...byUri.keys()].some((target) => target !== uri)) return null;
+  return byUri.get(uri) ?? [];
 }
 
 interface LspLocation {
@@ -302,7 +338,9 @@ export function registerLspProviders(monaco: MonacoApi, language: string): void 
       const locations = toLocations(monaco, result);
       // The definition preview on Cmd+hover reads the target's model.
       await ensurePreviewModels(monaco, connection, locations);
-      return locations;
+      // Monaco throws for a target it has no model of: a definition outside the project, such as
+      // a standard library stub, which this editor cannot open.
+      return locations.filter((location) => monaco.editor.getModel(location.uri) !== null);
     };
     if (method === "textDocument/definition")
       register(language, { provideDefinition: provide } as never);
@@ -324,7 +362,7 @@ export function registerLspProviders(monaco: MonacoApi, language: string): void 
         .catch(() => null);
       const locations = toLocations(monaco, result);
       await ensurePreviewModels(monaco, connection, locations);
-      return locations;
+      return locations.filter((location) => monaco.editor.getModel(location.uri) !== null);
     },
   });
 
@@ -505,6 +543,71 @@ export function registerLspProviders(monaco: MonacoApi, language: string): void 
           textEdit: { range: toRange(edit.range), text: edit.newText },
         })),
       };
+    },
+  });
+
+  monaco.languages.registerCodeActionProvider(language, {
+    async provideCodeActions(model, range, context, token) {
+      const connection = connectionFor(model);
+      if (!connection) return { actions: [], dispose: () => {} };
+      const uri = normalizeUri(model.uri.toString());
+      const result = await connection
+        .request<LspCodeAction[] | null>(
+          "textDocument/codeAction",
+          {
+            textDocument: { uri },
+            range: {
+              start: toLspPosition({
+                lineNumber: range.startLineNumber,
+                column: range.startColumn,
+              }),
+              end: toLspPosition({ lineNumber: range.endLineNumber, column: range.endColumn }),
+            },
+            context: {
+              diagnostics: context.markers
+                .filter((marker) => marker.source !== "ruff")
+                .map((marker) => ({
+                  range: {
+                    start: toLspPosition({
+                      lineNumber: marker.startLineNumber,
+                      column: marker.startColumn,
+                    }),
+                    end: toLspPosition({
+                      lineNumber: marker.endLineNumber,
+                      column: marker.endColumn,
+                    }),
+                  },
+                  message: marker.message,
+                  source: marker.source,
+                  code: marker.code,
+                })),
+              only: context.only ? [context.only] : undefined,
+            },
+          },
+          abortOn(token),
+        )
+        .catch(() => null);
+      // Only actions that carry their edit for this file: commands would need the server to
+      // edit the workspace through the client, which this editor does not take.
+      const actions = (result ?? []).flatMap((action) => {
+        const edits = action.edit ? editsFor(action.edit, uri) : null;
+        if (!edits?.length) return [];
+        return [
+          {
+            title: action.title,
+            kind: action.kind,
+            isPreferred: action.isPreferred,
+            edit: {
+              edits: edits.map((edit) => ({
+                resource: model.uri,
+                textEdit: { range: toRange(edit.range), text: edit.newText },
+                versionId: model.getVersionId(),
+              })),
+            },
+          },
+        ];
+      });
+      return { actions, dispose: () => {} };
     },
   });
 

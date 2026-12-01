@@ -21,6 +21,7 @@ import { useCreateFlowStore } from "@/stores/create-flow-store";
 import { useSessionStore } from "@/stores/session-store";
 import { selectWorkspaceDirectory } from "@/stores/session-store-hooks/selectors";
 import { providerSubagentKey, useProviderSubagentStore } from "@/subagents/provider-store";
+import { isIdeViewTarget } from "@/workspace-tabs/identity";
 import type { PluginWorkspaceTabTarget, WorkspaceTabTarget } from "@/workspace-tabs/model";
 
 interface TabTitleInput {
@@ -33,7 +34,22 @@ interface TabTitleInput {
  * What a tab is called, from what the client already holds. Reads only: a terminal or pull
  * request nobody has loaded yet keeps its generic name.
  */
-export function readTabTitle({ serverId, workspaceId, target }: TabTitleInput): string {
+export function readTabTitle(input: TabTitleInput): string {
+  const { target } = input;
+  if (isIdeViewTarget(target)) return ideTabTitle(target);
+  return readBuiltInTabTitle({ ...input, target });
+}
+
+function readBuiltInTabTitle({
+  serverId,
+  workspaceId,
+  target,
+}: TabTitleInput & {
+  target: Exclude<
+    WorkspaceTabTarget,
+    { kind: "search" | "problems" | "source_control" | "git_history" }
+  >;
+}): string {
   switch (target.kind) {
     case "new_tab":
       return i18n.t("workspace.tabs.actions.newTab");
@@ -74,6 +90,21 @@ export function readTabTitle({ serverId, workspaceId, target }: TabTitleInput): 
     case "commit_diff":
       return commitDiffTabLabel(target.sha);
   }
+}
+
+/** FORK: the web IDE's views. */
+function ideTabTitle(
+  target: Extract<
+    WorkspaceTabTarget,
+    { kind: "search" | "problems" | "source_control" | "git_history" }
+  >,
+): string {
+  if (target.kind === "search") return i18n.t("panels.ide.search");
+  if (target.kind === "problems") return i18n.t("panels.ide.problems");
+  if (target.kind === "source_control") return i18n.t("panels.ide.sourceControl");
+  return target.path
+    ? i18n.t("panels.ide.fileHistory", { name: fileTabLabel(target.path) })
+    : i18n.t("panels.ide.history");
 }
 
 /** Calls back whenever a title may read differently. */

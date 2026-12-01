@@ -13,6 +13,7 @@ import {
   type WorkspaceTabPresentation,
 } from "@/screens/workspace/workspace-tab-presentation";
 import { useFilePanelOpenWithMenu } from "@/file-panels";
+import { readTabTitle } from "@/panels/tab-title";
 import { useFileTabMenu } from "@/screens/workspace/use-file-tab-menu";
 import { MobileTabTrailingAccessory } from "@/screens/workspace/workspace-tab-trailing-accessory";
 import {
@@ -120,6 +121,14 @@ function getFallbackTabOptionDescription(
   }
   if (tab.target.kind === "plugin") {
     return tab.target.panelId;
+  }
+  if (
+    tab.target.kind === "search" ||
+    tab.target.kind === "problems" ||
+    tab.target.kind === "source_control" ||
+    tab.target.kind === "git_history"
+  ) {
+    return readTabTitle({ serverId: "", workspaceId: "", target: tab.target });
   }
   return tab.target.path;
 }
