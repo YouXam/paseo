@@ -12,7 +12,10 @@ interface Zone {
   key: string;
   target: ReviewableDiffTarget;
   editor: Monaco.editor.ICodeEditor;
+  /** The thread's node, in an overlay widget that follows the zone. */
   domNode: HTMLDivElement;
+  overlay: Monaco.editor.IOverlayWidget;
+  layout: Monaco.IDisposable;
   id: string;
   height: number;
   afterLine: number;
@@ -30,7 +33,7 @@ function injectGlyphStyles(): void {
 .paseo-review-add { cursor: pointer; display: flex !important; align-items: center; justify-content: center; }
 .paseo-review-add::before { width: 16px; height: 16px; border-radius: 3px; background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); font-size: 14px !important; display: flex; align-items: center; justify-content: center; }
 .paseo-review-comment { cursor: pointer; opacity: 0.85; display: flex !important; align-items: center; justify-content: center; color: var(--vscode-editorLineNumber-activeForeground, inherit); }
-.paseo-review-zone { box-sizing: border-box; padding: 4px 16px 4px 0; }
+.paseo-review-zone { box-sizing: border-box; padding: 4px 16px 4px 0; cursor: default; }
 `;
   document.head.appendChild(style);
 }
@@ -139,7 +142,8 @@ export function useMonacoReview(input: {
     }
     for (const [key, next] of wanted) {
       const existing = current.get(key);
-      if (existing) updateZone(existing, next);
+      // The estimate only sizes a new zone; after that the thread's measured height owns it.
+      if (existing) existing.target = next.target;
       else current.set(key, addZone(key, next));
     }
     setZones([...current.values()]);
@@ -147,7 +151,7 @@ export function useMonacoReview(input: {
 
   const resizeZone = useCallback((key: string, height: number) => {
     const zone = zonesRef.current.get(key);
-    if (zone && height > 0) updateZone(zone, { ...zone, height: height + ZONE_PADDING });
+    if (zone && height > 0) resizeViewZone(zone, height + ZONE_PADDING);
   }, []);
 
   // Remove every zone when the editor or the models go away.
@@ -206,49 +210,90 @@ function wantedZones(input: {
   return wanted;
 }
 
+/**
+ * A view zone reserves the thread's lines; the thread itself sits in an overlay widget kept on
+ * the zone, like VS Code's zone widgets. View zones are painted under the text layer, which takes
+ * their clicks, and Monaco handles events inside them as the editor's; overlay widgets get their
+ * own clicks and keys.
+ */
 function addZone(key: string, next: WantedZone): Zone {
+  const { editor } = next;
   const domNode = document.createElement("div");
   domNode.className = "paseo-review-zone";
-  // The thread's inputs are not the editor's: keep keys and clicks away from Monaco.
-  for (const type of ["keydown", "keypress", "keyup", "mousedown", "pointerdown"]) {
-    domNode.addEventListener(type, (event) => event.stopPropagation());
-  }
+  domNode.style.top = "-1000px";
+  // The editor's context menu is for its text, not the thread's inputs.
+  domNode.addEventListener("contextmenu", (event) => event.stopPropagation());
+  // Overlay widgets sit outside the editor's scrollable element: scroll it from the thread too.
+  domNode.addEventListener("wheel", (event) => forwardWheel(editor, event), { passive: false });
+  const overlay: Monaco.editor.IOverlayWidget = {
+    getId: () => `paseo.review.${key}`,
+    getDomNode: () => domNode,
+    getPosition: () => null,
+  };
+  editor.addOverlayWidget(overlay);
+  const place = () => {
+    const info = editor.getLayoutInfo();
+    domNode.style.left = `${info.contentLeft}px`;
+    domNode.style.width = `${Math.max(0, info.contentWidth - info.verticalScrollbarWidth)}px`;
+  };
+  place();
   let id = "";
   const spec: Monaco.editor.IViewZone = {
     afterLineNumber: next.afterLine,
     heightInPx: next.height,
-    domNode,
+    domNode: document.createElement("div"),
     suppressMouseDown: true,
+    // Monaco hides a zone whose next line is hidden: a thread on the last line before a folded
+    // region would never show.
+    showInHiddenAreas: true,
+    // Called on every render with the zone's top in the viewport, far above it when off screen.
+    onDomNodeTop: (top) => {
+      domNode.style.top = `${top}px`;
+    },
   };
-  next.editor.changeViewZones((accessor) => {
+  editor.changeViewZones((accessor) => {
     id = accessor.addZone(spec);
   });
   zoneSpecs.set(id, spec);
   return {
     key,
     target: next.target,
-    editor: next.editor,
+    editor,
     domNode,
+    overlay,
+    layout: editor.onDidLayoutChange(place),
     id,
     height: next.height,
     afterLine: next.afterLine,
   };
 }
 
-function updateZone(zone: Zone, next: WantedZone): void {
-  zone.target = next.target;
-  if (zone.height === next.height) return;
-  zone.height = next.height;
+function forwardWheel(editor: Monaco.editor.ICodeEditor, event: WheelEvent): void {
+  const target = event.target;
+  // A comment box that scrolls keeps its own wheel.
+  if (target instanceof HTMLTextAreaElement && target.scrollHeight > target.clientHeight) return;
+  (
+    editor as Monaco.editor.ICodeEditor & {
+      delegateScrollFromMouseWheelEvent(event: WheelEvent): void;
+    }
+  ).delegateScrollFromMouseWheelEvent(event);
+}
+
+function resizeViewZone(zone: Zone, height: number): void {
+  if (zone.height === height) return;
+  zone.height = height;
   zone.editor.changeViewZones((accessor) => {
     const spec = zoneSpecs.get(zone.id);
     if (!spec) return;
-    spec.heightInPx = next.height;
+    spec.heightInPx = height;
     accessor.layoutZone(zone.id);
   });
 }
 
 function removeZone(zone: Zone): void {
   zone.editor.changeViewZones((accessor) => accessor.removeZone(zone.id));
+  zone.editor.removeOverlayWidget(zone.overlay);
+  zone.layout.dispose();
   zoneSpecs.delete(zone.id);
 }
 

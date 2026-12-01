@@ -115,7 +115,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   });
   const { editor, cursor } = useDiffEditor(monaco, hostRef, appearance, editorOptions);
   const language = monaco ? languageForPath(monaco, target.path) : "plaintext";
-  const models = useDiffModels({
+  const { models, shown } = useDiffModels({
     monaco,
     editor,
     data: sources.data,
@@ -184,7 +184,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   );
 
   const unavailable = describeUnavailable(t, { pluginMissing: !plugin, monacoError, sources });
-  const loading = !unavailable && !models;
+  const loading = !unavailable && !shown;
   const symbols = useBreadcrumbSymbols(models, cursor, target.path);
   const revealLine = useCallback(
     (line: number) => {
@@ -223,7 +223,12 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
       ) : null}
       <View style={styles.body}>
         {/* A code surface: the app-wide UI font rule skips it, so Monaco keeps its code and icon fonts. */}
-        <div ref={hostRef} data-pmono="" data-testid="file-diff-editor" style={HOST_STYLE} />
+        <div
+          ref={hostRef}
+          data-pmono=""
+          data-testid="file-diff-editor"
+          style={shown ? HOST_STYLE : HIDDEN_HOST_STYLE}
+        />
         {review.zones}
         {review.selectionActions}
         {unavailable || loading ? (
@@ -894,6 +899,8 @@ function saveStatusLabel(t: Translate, snapshot: FileEditorSnapshot): string {
 }
 
 const HOST_STYLE = { position: "absolute", inset: 0 } as const;
+/** Laid out but not painted, so Monaco measures it while the first diff renders. */
+const HIDDEN_HOST_STYLE = { ...HOST_STYLE, visibility: "hidden" } as const;
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 },

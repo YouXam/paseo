@@ -16,8 +16,15 @@ Native keeps the canvas Changes view (`git/diff-document`); the Changes tree and
 - Review comments share the Changes view's draft (`useWorkingDiff`, same draft key), so comments
   made in either view show in both and Send feedback sends them together. Only lines of Paseo's
   hunks take a comment; they are what the review attachment quotes.
-- Threads are Monaco view zones with the shared `InlineReviewThread` portaled in. A zone reserves
-  the estimated height and then follows a `ResizeObserver`.
+- Threads are Monaco view zones that reserve the lines, with the shared `InlineReviewThread` in an
+  overlay widget kept on the zone's top (VS Code's zone widgets do the same). Content rendered in
+  a view zone's own node sits under the text layer: after the first autofocus, clicks land on the
+  editor and the thread's inputs and buttons stop working. Overlay widgets sit outside the
+  editor's scrollable element, so the thread forwards wheel events to the editor. Zones set
+  `showInHiddenAreas`: Monaco hides a zone whose next line is folded away. A zone reserves the
+  estimated height and then follows a `ResizeObserver`.
+- The editor host stays `visibility: hidden` until the first diff has rendered. Until the diff is
+  computed, Monaco shows the whole new file unfolded.
 - Selections go to the chat as composer attachments (Add to Chat, Cmd/Ctrl+L, the context menu).
 
 ## Colours

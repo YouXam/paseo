@@ -10,6 +10,7 @@ import type { Monaco, MonacoApi } from "@/ide/monaco/types";
 import { WORKTREE, type IdeDiffSides, type IdePlugin } from "@/ide/plugin";
 
 const THEME_NAME = "paseo";
+const SHOW_DIFF_TIMEOUT_MS = 1500;
 /** Languages the `paseo-ide` plugin runs a language server for. */
 const LSP_LANGUAGES = new Set(["python"]);
 
@@ -206,9 +207,11 @@ export function useDiffModels(input: {
   editable: boolean;
   oldText: string | null;
   newText: string | null;
-}): DiffModels | null {
+}): { models: DiffModels | null; shown: boolean } {
   const { monaco, editor, data, path, oldPath, language, editable } = input;
   const [models, setModels] = useState<DiffModels | null>(null);
+  /** The first diff of the models has rendered. */
+  const [shown, setShown] = useState(false);
   const texts = useRef({ oldText: input.oldText, newText: input.newText });
   texts.current = { oldText: input.oldText, newText: input.newText };
   const ready = input.oldText !== null && input.newText !== null;
@@ -231,13 +234,29 @@ export function useDiffModels(input: {
     setModelText(modified.model, texts.current.newText ?? "");
     editor.setModel({ original: original.model, modified: modified.model });
     setModels({ original: original.model, modified: modified.model });
-    // Like VS Code, a newly shown diff starts at its first change.
+    // Until the first diff is computed the editor shows the whole new file, unfolded; keep it
+    // covered until the diff has rendered. Like VS Code, a newly shown diff starts at its first
+    // change.
+    let frame = 0;
+    // A diff that takes long to compute shows unfolded rather than not at all.
+    const fallback = setTimeout(() => setShown(true), SHOW_DIFF_TIMEOUT_MS);
+    const show = () => {
+      clearTimeout(fallback);
+      setShown(true);
+    };
     const firstDiff = editor.onDidUpdateDiff(() => {
       firstDiff.dispose();
       editor.revealFirstDiff();
+      // The folds and the scroll render on the next animation frame.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(show);
+      });
     });
     return () => {
       firstDiff.dispose();
+      cancelAnimationFrame(frame);
+      clearTimeout(fallback);
+      setShown(false);
       setModels(null);
       editor.setModel(null);
       original.release();
@@ -252,7 +271,8 @@ export function useDiffModels(input: {
   }, [editable, models, newText]);
 
   // Effects of the render that replaced the models still see the old ones, now disposed.
-  return models && !models.original.isDisposed() && !models.modified.isDisposed() ? models : null;
+  const live = areLive(models) ? models : null;
+  return { models: live, shown: live !== null && shown };
 }
 
 /** False for models a newer render already replaced; their effects must not touch them. */
