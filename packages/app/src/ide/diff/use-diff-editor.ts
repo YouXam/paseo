@@ -66,7 +66,9 @@ const EDITOR_OPTIONS: Monaco.editor.IEditorOptions = {
   smoothScrolling: true,
   padding: { top: 6, bottom: 6 },
   fixedOverflowWidgets: true,
-  glyphMargin: false,
+  // Kept empty. In the inline view the old side's line numbers sit just left of the new side's
+  // gutter; this margin is the gap between the two columns, as in VS Code.
+  glyphMargin: true,
   // A gap between the +/- signs and the code.
   lineDecorationsWidth: 20,
   lineNumbersMinChars: 3,
