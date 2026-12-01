@@ -2320,8 +2320,6 @@ export const ko: TranslationResources = {
       saved: "저장됨",
       readOnly: "읽기 전용",
       addComment: "댓글 추가",
-      viewComments: "리뷰 댓글",
-      comment: "댓글",
       addToChat: "채팅에 추가",
       addedToChat: "채팅에 추가됨",
       notInDiff: "댓글은 diff의 줄에만 달 수 있습니다",

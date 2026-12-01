@@ -2332,8 +2332,6 @@ export const ja: TranslationResources = {
       saved: "保存済み",
       readOnly: "読み取り専用",
       addComment: "コメントを追加",
-      viewComments: "レビューコメント",
-      comment: "コメント",
       addToChat: "チャットに追加",
       addedToChat: "チャットに追加しました",
       notInDiff: "コメントは差分の行に付けられます",

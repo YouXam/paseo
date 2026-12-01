@@ -2349,8 +2349,6 @@ export const ru: TranslationResources = {
       saved: "Сохранено",
       readOnly: "Только чтение",
       addComment: "Добавить комментарий",
-      viewComments: "Комментарии к ревью",
-      comment: "Комментировать",
       addToChat: "Добавить в чат",
       addedToChat: "Добавлено в чат",
       notInDiff: "Комментарии ставятся на строки диффа",

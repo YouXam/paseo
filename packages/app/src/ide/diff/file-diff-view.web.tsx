@@ -43,12 +43,7 @@ import type { Monaco, MonacoApi } from "@/ide/monaco/types";
 import { useIdePlugin, type IdeComparison, type IdeFileSide } from "@/ide/plugin";
 import { ReviewFeedbackAction } from "@/review";
 import type { Theme } from "@/styles/theme";
-import {
-  selectedLines,
-  useAddLinesToChat,
-  useSelectionActions,
-  type DiffSelection,
-} from "./chat.web";
+import { selectedLines, useAddLinesToChat, type DiffSelection } from "./chat.web";
 import { buildReviewTargets, useMonacoReview, type DiffSide } from "./review.web";
 import type { FileDiffViewProps } from "./types";
 import {
@@ -230,7 +225,6 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
           style={shown ? HOST_STYLE : HIDDEN_HOST_STYLE}
         />
         {review.zones}
-        {review.selectionActions}
         {unavailable || loading ? (
           <View style={styles.overlay}>
             {unavailable ? (
@@ -260,7 +254,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
   );
 }
 
-/** Review comments, the floating Send review action, and selections to the chat. */
+/** Review comments, the floating Send review action, and selections to the chat, from the context menu. */
 function useDiffReviewAndChat(input: {
   serverId: string;
   workspaceId: string;
@@ -299,24 +293,15 @@ function useDiffReviewAndChat(input: {
     [input.file, reviewable],
   );
   const actions = reviewable ? working.reviewActions : null;
-  const reviewLabels = useMemo(
-    () => ({
-      addComment: t("panels.fileDiff.addComment"),
-      viewComments: t("panels.fileDiff.viewComments"),
-    }),
-    [t],
-  );
   const modelsKey = models
     ? `${models.original.uri.toString()}\0${models.modified.uri.toString()}`
     : null;
   const zones = useMonacoReview({
-    monaco,
     diffEditor: editor,
     modelsKey,
     targets,
     actions,
     split: input.split,
-    labels: reviewLabels,
   });
 
   const sideLabels = useMemo<Record<DiffSide, string>>(
@@ -344,19 +329,6 @@ function useDiffReviewAndChat(input: {
     },
     [actions, targets],
   );
-  const selectionLabels = useMemo(
-    () => ({ comment: t("panels.fileDiff.comment"), addToChat: t("panels.fileDiff.addToChat") }),
-    [t],
-  );
-  const selectionActions = useSelectionActions({
-    monaco,
-    diffEditor: editor,
-    targets,
-    canComment: actions !== null,
-    onComment: startComment,
-    onAddToChat: addSelection,
-    labels: selectionLabels,
-  });
   const canCommentAt = useCallback(
     (side: DiffSide, line: number) => targets[side].has(line),
     [targets],
@@ -385,10 +357,13 @@ function useDiffReviewAndChat(input: {
       workspaceId={workspaceId}
     />
   ) : null;
-  return { zones, selectionActions, feedback };
+  return { zones, feedback };
 }
 
-/** Right-click and keyboard: Add Comment on the cursor's line, Add to Chat (Cmd/Ctrl+L). */
+/**
+ * Right-click and keyboard, at the top of the context menu: Add Comment on the cursor's line, Add
+ * to Chat (Cmd/Ctrl+L).
+ */
 function useContextMenuActions(input: {
   monaco: MonacoApi | null;
   editor: Monaco.editor.IStandaloneDiffEditor | null;
@@ -413,8 +388,8 @@ function useContextMenuActions(input: {
         id: "paseo.addToChat",
         label: addToChat,
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL],
-        contextMenuGroupId: "1_paseo",
-        contextMenuOrder: 2,
+        contextMenuGroupId: "navigation",
+        contextMenuOrder: 0.2,
         run: () => {
           const lines = selectedLines(sideEditor);
           if (lines) latest.current.onAddToChat({ side, ...lines });
@@ -423,8 +398,8 @@ function useContextMenuActions(input: {
       sideEditor.addAction({
         id: "paseo.addComment",
         label: addComment,
-        contextMenuGroupId: "1_paseo",
-        contextMenuOrder: 1,
+        contextMenuGroupId: "navigation",
+        contextMenuOrder: 0.1,
         run: () => {
           const line = sideEditor.getPosition()?.lineNumber;
           const { onComment, canCommentAt } = latest.current;

@@ -2362,8 +2362,6 @@ export const fr: TranslationResources = {
       saved: "Enregistré",
       readOnly: "Lecture seule",
       addComment: "Ajouter un commentaire",
-      viewComments: "Commentaires de revue",
-      comment: "Commenter",
       addToChat: "Ajouter au chat",
       addedToChat: "Ajouté au chat",
       notInDiff: "Les commentaires portent sur les lignes du diff",

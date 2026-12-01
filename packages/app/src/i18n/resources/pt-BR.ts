@@ -2348,8 +2348,6 @@ export const ptBR: TranslationResources = {
       saved: "Salvo",
       readOnly: "Somente leitura",
       addComment: "Adicionar comentário",
-      viewComments: "Comentários de revisão",
-      comment: "Comentar",
       addToChat: "Adicionar ao chat",
       addedToChat: "Adicionado ao chat",
       notInDiff: "Comentários ficam em linhas do diff",

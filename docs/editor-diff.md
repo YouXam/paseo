@@ -25,7 +25,9 @@ Native keeps the canvas Changes view (`git/diff-document`); the Changes tree and
   estimated height and then follows a `ResizeObserver`.
 - The editor host stays `visibility: hidden` until the first diff has rendered. Until the diff is
   computed, Monaco shows the whole new file unfolded.
-- Selections go to the chat as composer attachments (Add to Chat, Cmd/Ctrl+L, the context menu).
+- Add Comment and Add to Chat (Cmd/Ctrl+L) lead the context menu. There is no gutter column of
+  comment buttons and no popup over a selection: both took room from the code and covered it.
+  Selections go to the chat as composer attachments.
 
 ## Colours
 

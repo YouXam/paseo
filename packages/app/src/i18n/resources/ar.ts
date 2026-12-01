@@ -2308,8 +2308,6 @@ export const ar: TranslationResources = {
       saved: "تم الحفظ",
       readOnly: "للقراءة فقط",
       addComment: "إضافة تعليق",
-      viewComments: "تعليقات المراجعة",
-      comment: "تعليق",
       addToChat: "إضافة إلى الدردشة",
       addedToChat: "تمت الإضافة إلى الدردشة",
       notInDiff: "تُضاف التعليقات على أسطر الفروقات",

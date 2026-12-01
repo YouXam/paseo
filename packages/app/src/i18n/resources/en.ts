@@ -2338,8 +2338,6 @@ export const en = {
       saved: "Saved",
       readOnly: "Read-only",
       addComment: "Add Comment",
-      viewComments: "Review comments",
-      comment: "Comment",
       addToChat: "Add to Chat",
       addedToChat: "Added to chat",
       notInDiff: "Comments go on lines of the diff",

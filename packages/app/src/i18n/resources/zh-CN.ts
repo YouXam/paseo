@@ -2285,8 +2285,6 @@ export const zhCN: TranslationResources = {
       saved: "已保存",
       readOnly: "只读",
       addComment: "添加评论",
-      viewComments: "评审评论",
-      comment: "评论",
       addToChat: "添加到聊天",
       addedToChat: "已添加到聊天",
       notInDiff: "只能在 diff 中的行上评论",

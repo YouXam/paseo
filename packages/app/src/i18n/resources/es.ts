@@ -2364,8 +2364,6 @@ export const es: TranslationResources = {
       saved: "Guardado",
       readOnly: "Solo lectura",
       addComment: "Agregar comentario",
-      viewComments: "Comentarios de revisión",
-      comment: "Comentar",
       addToChat: "Agregar al chat",
       addedToChat: "Agregado al chat",
       notInDiff: "Los comentarios van en líneas del diff",

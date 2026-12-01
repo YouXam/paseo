@@ -66,8 +66,8 @@ const EDITOR_OPTIONS: Monaco.editor.IEditorOptions = {
   smoothScrolling: true,
   padding: { top: 6, bottom: 6 },
   fixedOverflowWidgets: true,
-  // Room for the review comment glyph, and a gap between the +/- signs and the code.
-  glyphMargin: true,
+  glyphMargin: false,
+  // A gap between the +/- signs and the code.
   lineDecorationsWidth: 20,
   lineNumbersMinChars: 3,
   folding: true,

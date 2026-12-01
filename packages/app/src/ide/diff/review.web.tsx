@@ -6,7 +6,7 @@ import type { ReviewableDiffTarget } from "@/utils/diff-layout";
 import { inlineAnchorForOldLine, type DiffSide, type ReviewTargets } from "./review-targets";
 
 export { buildReviewTargets, type DiffSide, type ReviewTargets } from "./review-targets";
-import type { Monaco, MonacoApi } from "@/ide/monaco/types";
+import type { Monaco } from "@/ide/monaco/types";
 
 interface Zone {
   key: string;
@@ -22,49 +22,34 @@ interface Zone {
 }
 
 const ZONE_PADDING = 8;
-const GLYPH_STYLE_ID = "paseo-review-glyphs";
+const ZONE_STYLE_ID = "paseo-review-zones";
 
-/** Glyph margin styles; Monaco paints codicons by class name. */
-function injectGlyphStyles(): void {
-  if (document.getElementById(GLYPH_STYLE_ID)) return;
+function injectZoneStyles(): void {
+  if (document.getElementById(ZONE_STYLE_ID)) return;
   const style = document.createElement("style");
-  style.id = GLYPH_STYLE_ID;
+  style.id = ZONE_STYLE_ID;
   style.textContent = `
-.paseo-review-add { cursor: pointer; display: flex !important; align-items: center; justify-content: center; }
-.paseo-review-add::before { width: 16px; height: 16px; border-radius: 3px; background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); font-size: 14px !important; display: flex; align-items: center; justify-content: center; }
-.paseo-review-comment { cursor: pointer; opacity: 0.85; display: flex !important; align-items: center; justify-content: center; color: var(--vscode-editorLineNumber-activeForeground, inherit); }
 .paseo-review-zone { box-sizing: border-box; padding: 4px 16px 4px 0; cursor: default; }
 `;
   document.head.appendChild(style);
 }
 
-function sideEditors(diffEditor: Monaco.editor.IStandaloneDiffEditor) {
-  return [
-    { side: "new" as const, editor: diffEditor.getModifiedEditor() },
-    { side: "old" as const, editor: diffEditor.getOriginalEditor() },
-  ];
-}
-
 /**
- * Review comments in the editor diff, like the Changes view: a + in the gutter of a diff line
+ * Review comments in the editor diff, like the Changes view: Add Comment in the context menu
  * starts one, threads sit under their line, and the comments share the Changes view's draft.
  */
 export function useMonacoReview(input: {
-  monaco: MonacoApi | null;
   diffEditor: Monaco.editor.IStandaloneDiffEditor | null;
   /** Changes when the shown models do, so decorations and zones rebuild. */
   modelsKey: string | null;
   targets: ReviewTargets;
   actions: InlineReviewActions | null;
   split: boolean;
-  labels: { addComment: string; viewComments: string };
 }): ReactNode {
-  const { monaco, diffEditor, modelsKey, targets, actions, split, labels } = input;
+  const { diffEditor, modelsKey, targets, actions, split } = input;
   const [zones, setZones] = useState<Zone[]>([]);
   const zonesRef = useRef(new Map<string, Zone>());
   const [diffRevision, setDiffRevision] = useState(0);
-  const actionsRef = useRef(actions);
-  actionsRef.current = actions;
 
   useEffect(() => {
     if (!diffEditor) return;
@@ -72,64 +57,10 @@ export function useMonacoReview(input: {
     return () => listener.dispose();
   }, [diffEditor]);
 
-  // Gutter: a + on the hovered commentable line, a comment glyph on lines with comments.
-  useEffect(() => {
-    if (!monaco || !diffEditor || !modelsKey || !actions) return;
-    injectGlyphStyles();
-    const disposables: Monaco.IDisposable[] = [];
-    for (const { side, editor } of sideEditors(diffEditor)) {
-      const sideTargets = targets[side];
-      const commented = [...sideTargets.entries()].filter(
-        ([, target]) => (actions.commentsByTarget.get(target.key)?.length ?? 0) > 0,
-      );
-      const staticDecorations = commented.map(([line]) => ({
-        range: new monaco.Range(line, 1, line, 1),
-        options: {
-          glyphMarginClassName: "codicon codicon-comment paseo-review-comment",
-          glyphMarginHoverMessage: { value: labels.viewComments },
-        },
-      }));
-      const collection = editor.createDecorationsCollection(staticDecorations);
-      let hovered: number | null = null;
-      const show = (line: number | null) => {
-        if (line === hovered) return;
-        hovered = line;
-        const hover =
-          line !== null && sideTargets.has(line) && !commented.some(([entry]) => entry === line)
-            ? [
-                {
-                  range: new monaco.Range(line, 1, line, 1),
-                  options: {
-                    glyphMarginClassName: "codicon codicon-add paseo-review-add",
-                    glyphMarginHoverMessage: { value: labels.addComment },
-                  },
-                },
-              ]
-            : [];
-        collection.set([...staticDecorations, ...hover]);
-      };
-      disposables.push(
-        { dispose: () => collection.clear() },
-        editor.onMouseMove((event) => show(event.target.position?.lineNumber ?? null)),
-        editor.onMouseLeave(() => show(null)),
-        editor.onMouseDown((event) => {
-          if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return;
-          const line = event.target.position?.lineNumber;
-          const target = line ? sideTargets.get(line) : undefined;
-          if (!target) return;
-          event.event.preventDefault();
-          actionsRef.current?.onStartComment(target);
-        }),
-      );
-    }
-    return () => {
-      for (const disposable of disposables) disposable.dispose();
-    };
-  }, [actions, diffEditor, labels, modelsKey, monaco, targets]);
-
   // Threads: a view zone under each line with comments or an open editor.
   useEffect(() => {
     const current = zonesRef.current;
+    if (diffEditor) injectZoneStyles();
     const wanted =
       diffEditor && modelsKey && actions
         ? wantedZones({ diffEditor, targets, actions, split })
