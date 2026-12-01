@@ -38,6 +38,7 @@ import { defaultChangesState } from "@/panels/changes/state";
 import { ReviewCommentSheet, ReviewFeedbackAction } from "@/review";
 import { DiffDocument, type WorkingDiffMode } from "@/git/diff-document";
 import { ChangedFilesTree } from "@/git/changed-files-tree";
+import { useViewedCollapse } from "@/git/use-viewed-collapse";
 import { JUMP_TO_FILE_CLEARANCE, JumpToFile } from "@/git/jump-to-file";
 import {
   selectPrHintFromStatus,
@@ -485,6 +486,7 @@ interface ChangesComparisonToolbarModel {
   diffMode: "uncommitted" | "base" | "all";
   mode: ChangesToolbarMode;
   selectedDiffStat: { additions: number; deletions: number } | null;
+  viewedProgress: { viewed: number; total: number } | null;
   onSelectBase: () => void;
   onSelectAll: () => void;
   onSelectUncommitted: () => void;
@@ -513,6 +515,7 @@ interface BuildChangesHeaderModelInput {
   onSelectUncommitted: () => void;
   pullRequest: PrHint | null;
   selectedDiffStat: { additions: number; deletions: number } | null;
+  viewedProgress: { viewed: number; total: number } | null;
   serverId: string;
   workspaceId?: string | null;
 }
@@ -539,6 +542,7 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
       diffMode: input.diffMode,
       mode: input.mode,
       selectedDiffStat: input.selectedDiffStat,
+      viewedProgress: input.viewedProgress,
       onSelectBase: input.onSelectBase,
       onSelectAll: input.onSelectAll,
       onSelectUncommitted: input.onSelectUncommitted,
@@ -781,11 +785,21 @@ function ChangesComparisonToolbar({
             testID="changes-selected-diff-stat"
           />
         ) : null}
+        {model.viewedProgress ? <ViewedProgress progress={model.viewedProgress} /> : null}
       </ChangesToolbarLeading>
       <ChangesToolbarTrailing>
         <ChangesToolbarActions mode={model.mode} compact={compact} />
       </ChangesToolbarTrailing>
     </ChangesToolbarRow>
+  );
+}
+
+function ViewedProgress({ progress }: { progress: { viewed: number; total: number } }) {
+  const { t } = useTranslation();
+  return (
+    <Text style={styles.viewedProgress} numberOfLines={1} testID="changes-viewed-progress">
+      {t("workspace.git.diff.viewedProgress", progress)}
+    </Text>
   );
 }
 
@@ -1595,6 +1609,7 @@ export function ChangesSurface({
     reviewActions,
     reviewAttachment,
     reviewFeedback,
+    viewedFiles,
   } = useWorkingDiff({
     presentation,
     serverId,
@@ -1702,10 +1717,16 @@ export function ChangesSurface({
     },
     [onSelectDiffFile, presentation],
   );
+  const viewed = useViewedCollapse({
+    viewedFiles,
+    collapsedPaths: collapsedFilePaths,
+    onCollapsedChange: updateCollapsedFilePaths,
+  });
   const workingMode = useMemo(
     () => ({
       kind: "working" as const,
       reviewActions,
+      viewed,
       focusPath: documentFocusRequest?.path,
       focusRequestId: documentFocusRequest?.revision,
       workspaceFileDragScope: workspaceId ? { serverId, workspaceId } : undefined,
@@ -1722,6 +1743,7 @@ export function ChangesSurface({
     }),
     [
       reviewActions,
+      viewed,
       documentFocusRequest?.path,
       documentFocusRequest?.revision,
       serverId,
@@ -1748,6 +1770,13 @@ export function ChangesSurface({
   const selectedDiffStat = useMemo(
     () => computeSelectedDiffStat(files, isDiffLoading),
     [files, isDiffLoading],
+  );
+  const viewedProgress = useMemo(
+    () =>
+      viewedFiles.ready && viewedFiles.total > 0
+        ? { viewed: viewedFiles.viewed.size, total: viewedFiles.total }
+        : null,
+    [viewedFiles.ready, viewedFiles.total, viewedFiles.viewed.size],
   );
   const allFilesCollapsed =
     hasChanges && files.every((file) => collapsedFilePaths.includes(file.path));
@@ -1908,10 +1937,12 @@ export function ChangesSurface({
         onSelectUncommitted: handleSelectUncommitted,
         pullRequest: selectPrHintFromStatus(pullRequestStatus, forge),
         selectedDiffStat,
+        viewedProgress,
         serverId,
         workspaceId,
       }),
     [
+      viewedProgress,
       baseRef,
       status,
       committedDiffDescription,
@@ -1987,6 +2018,11 @@ const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
     minHeight: 0,
+  },
+  viewedProgress: {
+    flexShrink: 0,
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
   },
   changesToolbar: {
     flexDirection: "row",

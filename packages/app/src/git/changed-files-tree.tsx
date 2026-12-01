@@ -14,6 +14,7 @@ import {
 } from "@/git/diff-tree";
 import { FileHeader } from "@/git/file-header";
 import type { DiffFileHeader } from "@/git/diff-snapshot";
+import { viewedToggleState } from "@/git/viewed-toggle";
 
 export interface ChangedFilesTreeProps {
   files: DiffFileHeader[];
@@ -116,6 +117,8 @@ export function ChangedFilesTree({
           onDownload={mode.onDownload}
           onDuplicate={mode.onDuplicate}
           onRevert={mode.onRevert}
+          viewedState={mode.viewed ? viewedToggleState(mode.viewed, item.file.path) : undefined}
+          onToggleViewed={mode.viewed?.onToggle}
           testID={`diff-tree-file-${item.fileIndex}`}
         />
       );

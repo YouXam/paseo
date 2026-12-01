@@ -1039,6 +1039,9 @@ export const zhCN: TranslationResources = {
         unified: "Unified diff",
         split: "Side-by-side diff",
         switchToUnified: "切换到统一差异视图",
+        viewed: "已审阅",
+        changedSinceViewed: "上次审阅后有新变动",
+        viewedProgress: "已审阅 {{viewed}}/{{total}}",
         switchToSplit: "切换到并排差异视图",
         options: "Diff 选项",
         inlineDiff: "内联 Diff",
@@ -2254,6 +2257,7 @@ export const zhCN: TranslationResources = {
     fileDiff: {
       webOnly: "编辑器 diff 视图仅在网页端可用。",
       openChanges: "在更改中打开",
+      nextUnviewed: "下一个未审阅文件",
       tabSubtitle: "工作区",
       commit: "提交 {{sha}}",
       uncommitted: "未提交的更改",

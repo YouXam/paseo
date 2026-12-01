@@ -1,5 +1,6 @@
 import { memo, useCallback } from "react";
 import { FileHeader } from "@/git/file-header";
+import { viewedToggleState } from "@/git/viewed-toggle";
 import type { DiffFileSection } from "./types";
 import type { DiffDocumentProps } from "./types";
 
@@ -49,6 +50,8 @@ export const DocumentFileHeader = memo(function DocumentFileHeader({
       onDownload={working?.onDownload}
       onDuplicate={working?.onDuplicate}
       onRevert={working?.onRevert}
+      viewedState={working?.viewed ? viewedToggleState(working.viewed, file.path) : undefined}
+      onToggleViewed={working?.viewed?.onToggle}
       testID={`diff-file-${file.fileIndex}`}
       canvasRendered={canvasRendered}
       onActiveChange={onActiveChange}
@@ -76,7 +79,8 @@ function documentFileHeaderPropsEqual(
     previous.mode.revealTargetName === next.mode.revealTargetName &&
     previous.mode.onDownload === next.mode.onDownload &&
     previous.mode.onDuplicate === next.mode.onDuplicate &&
-    previous.mode.onRevert === next.mode.onRevert
+    previous.mode.onRevert === next.mode.onRevert &&
+    previous.mode.viewed === next.mode.viewed
   );
 }
 

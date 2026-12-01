@@ -19,12 +19,15 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFileHeaderInteraction } from "@/git/file-header-interaction";
 import {
+  DIFF_FILE_HEADER_CONTENT_HEIGHT,
+  DIFF_FILE_HEADER_RIGHT,
   diffFileChangeKind,
   directorySuffix,
   fileNameForPath,
   formatDiffCount,
 } from "@/git/file-header-presentation";
 import type { DiffFileHeader } from "@/git/diff-snapshot";
+import { ViewedToggle, type ViewedToggleState } from "@/git/viewed-toggle";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 
 export interface FileHeaderProps {
@@ -52,6 +55,9 @@ export interface FileHeaderProps {
   testID?: string;
   canvasRendered?: boolean;
   onActiveChange?: (active: boolean) => void;
+  /** The Viewed checkbox; without `onToggleViewed` the header has none. */
+  viewedState?: ViewedToggleState;
+  onToggleViewed?: (path: string) => void;
 }
 
 function fileHeaderAccessibilityState(input: {
@@ -116,12 +122,13 @@ function fileHeaderContainerStyle(showsBodyState: boolean) {
   return styles.documentContainer;
 }
 
-function fileHeaderNameStyle(showsBodyState: boolean, isHovered: boolean) {
-  if (showsBodyState) return styles.name;
+function fileHeaderNameStyle(showsBodyState: boolean, isHovered: boolean, viewed: boolean) {
+  if (showsBodyState) return viewed ? [styles.name, styles.nameViewed] : styles.name;
   return [
     styles.name,
     workspaceTreeRowStyles.name,
     isHovered ? workspaceTreeRowStyles.nameHovered : null,
+    viewed ? styles.nameViewed : null,
   ];
 }
 
@@ -177,6 +184,28 @@ function FileHeaderMenu({
   );
 }
 
+function HeaderViewedToggle({
+  path,
+  state,
+  onToggle,
+  testID,
+}: {
+  path: string;
+  state: ViewedToggleState | undefined;
+  onToggle: ((path: string) => void) | undefined;
+  testID: string | undefined;
+}) {
+  if (!onToggle) return null;
+  return (
+    <ViewedToggle
+      path={path}
+      state={state ?? "unviewed"}
+      onToggle={onToggle}
+      testID={testID ? `${testID}-viewed` : undefined}
+    />
+  );
+}
+
 export const FileHeader = memo(function FileHeader({
   file,
   workspaceFileDragScope,
@@ -192,6 +221,8 @@ export const FileHeader = memo(function FileHeader({
   testID,
   canvasRendered = false,
   onActiveChange,
+  viewedState,
+  onToggleViewed,
   ...actions
 }: FileHeaderProps) {
   const hover = useFileHeaderHover(interactive, onActiveChange);
@@ -239,8 +270,9 @@ export const FileHeader = memo(function FileHeader({
     [bodyVisible, isSelected, showsBodyState],
   );
   const fileName = fileNameForPath(file.path);
-  const nameStyle = fileHeaderNameStyle(showsBodyState, hover.isHovered);
+  const nameStyle = fileHeaderNameStyle(showsBodyState, hover.isHovered, viewedState === "viewed");
   const changeIcon = <FileChangeIcon change={fileChange(file)} />;
+  const viewedProps = { path: file.path, state: viewedState, onToggle: onToggleViewed, testID };
   const content = (
     <View
       style={[styles.content, showsBodyState && styles.documentContent]}
@@ -270,11 +302,17 @@ export const FileHeader = memo(function FileHeader({
           testID={testID ? `${testID}-stat` : undefined}
         />
         {changeIcon}
+        <HeaderViewedToggle {...viewedProps} />
       </View>
     </View>
   );
+  // The canvas paints the header and leaves room at its trailing edge for the toggle.
   const renderedContent = canvasRendered ? (
-    <View ref={dragSourceRef} style={styles.canvasInteractionContent} />
+    <View ref={dragSourceRef} style={styles.canvasInteractionContent}>
+      <View style={styles.canvasViewedToggle}>
+        <HeaderViewedToggle {...viewedProps} />
+      </View>
+    </View>
   ) : (
     content
   );
@@ -399,7 +437,14 @@ const styles = StyleSheet.create((theme) => ({
     elevation: 0,
     shadowOpacity: 0,
   },
-  canvasInteractionContent: { flex: 1, minWidth: 0 },
+  canvasInteractionContent: { flex: 1, minWidth: 0, alignSelf: "stretch" },
+  canvasViewedToggle: {
+    position: "absolute",
+    top: 0,
+    right: DIFF_FILE_HEADER_RIGHT,
+    height: DIFF_FILE_HEADER_CONTENT_HEIGHT,
+    justifyContent: "center",
+  },
   left: {
     flexDirection: "row",
     alignItems: "center",
@@ -431,6 +476,7 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     userSelect: "none",
   },
+  nameViewed: { color: theme.colors.foregroundMuted },
   directory: {
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,

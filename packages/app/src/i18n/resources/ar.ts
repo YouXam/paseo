@@ -1047,6 +1047,9 @@ export const ar: TranslationResources = {
         unified: "الفرق الموحدة",
         split: "فرق جنبًا إلى جنب",
         switchToUnified: "التبديل إلى الفرق الموحد",
+        viewed: "تمت المراجعة",
+        changedSinceViewed: "تغيّر منذ المراجعة",
+        viewedProgress: "تمت مراجعة {{viewed}}/{{total}}",
         switchToSplit: "التبديل إلى الفرق جنبًا إلى جنب",
         options: "خيارات الفرق",
         inlineDiff: "فرق مضمّن",
@@ -2277,6 +2280,7 @@ export const ar: TranslationResources = {
     fileDiff: {
       webOnly: "عرض الفروقات في المحرر متاح على الويب فقط.",
       openChanges: "فتح في التغييرات",
+      nextUnviewed: "الملف التالي غير المراجَع",
       tabSubtitle: "شجرة العمل",
       commit: "الالتزام {{sha}}",
       uncommitted: "تغييرات غير ملتزم بها",

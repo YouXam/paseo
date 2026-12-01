@@ -1058,6 +1058,9 @@ export const en = {
         unified: "Unified diff",
         split: "Side-by-side diff",
         switchToUnified: "Switch to unified diff",
+        viewed: "Viewed",
+        changedSinceViewed: "Changed since viewed",
+        viewedProgress: "{{viewed}}/{{total}} viewed",
         switchToSplit: "Switch to side-by-side diff",
         options: "Diff options",
         inlineDiff: "Inline diff",
@@ -2307,6 +2310,7 @@ export const en = {
     fileDiff: {
       webOnly: "The editor diff view is available on web.",
       openChanges: "Open in Changes",
+      nextUnviewed: "Next unviewed file",
       tabSubtitle: "Working tree",
       commit: "Commit {{sha}}",
       uncommitted: "Uncommitted changes",

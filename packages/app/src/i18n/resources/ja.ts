@@ -1061,6 +1061,9 @@ export const ja: TranslationResources = {
         unified: "ユニファイド差分",
         split: "左右比較",
         switchToUnified: "ユニファイド差分に切り替え",
+        viewed: "レビュー済み",
+        changedSinceViewed: "レビュー後に変更あり",
+        viewedProgress: "{{viewed}}/{{total}} レビュー済み",
         switchToSplit: "左右比較差分に切り替え",
         options: "差分オプション",
         inlineDiff: "インライン差分",
@@ -2301,6 +2304,7 @@ export const ja: TranslationResources = {
     fileDiff: {
       webOnly: "エディターの差分ビューは Web でのみ利用できます。",
       openChanges: "変更で開く",
+      nextUnviewed: "次の未レビューのファイル",
       tabSubtitle: "作業ツリー",
       commit: "コミット {{sha}}",
       uncommitted: "未コミットの変更",

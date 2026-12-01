@@ -35,6 +35,7 @@ import {
   resolveRelayoutScrollTop,
 } from "./model";
 import { paintWebFileHeader, paintWebViewport } from "./paint.web";
+import { viewedHeaderInset } from "@/git/viewed-toggle";
 import {
   hasPointerDragStarted,
   lineSelectionForDrag,
@@ -121,6 +122,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
   } | null>(null);
   const frameRef = useRef<number | null>(null);
   const activeHeaderPathRef = useRef<string | null>(null);
+  const headerTrailingInset = viewedHeaderInset(props.mode);
   const resizeSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resizeReleaseFrameRef = useRef<number | null>(null);
   const resizePointerActiveRef = useRef(false);
@@ -287,6 +289,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
           viewportWidth: viewport.width,
           y: 0,
           activePath: activeHeaderPathRef.current,
+          trailingInset: headerTrailingInset,
         });
         slot.file = file;
         slot.active = active;
@@ -296,7 +299,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
         slot.typography = props.headerTypography;
       }
     },
-    [props.headerTypography, props.palette, viewport.height, viewport.width],
+    [headerTrailingInset, props.headerTypography, props.palette, viewport.height, viewport.width],
   );
 
   const paint = useCallback(() => {
@@ -366,11 +369,19 @@ export function DiffSurface(props: DiffSurfaceProps) {
       horizontalOffsets: horizontalOffsetsRef.current,
       selection: selectionRef.current,
       activeHeaderPath: activeHeaderPathRef.current,
+      headerTrailingInset,
       devicePixelRatio: ratio,
       paintTop,
       paintHeight,
     });
-  }, [loadedTypography, measurement, props.headerTypography, props.palette, viewport.height]);
+  }, [
+    headerTrailingInset,
+    loadedTypography,
+    measurement,
+    props.headerTypography,
+    props.palette,
+    viewport.height,
+  ]);
   const schedulePaint = useCallback(
     (force = true) => {
       if (force) forcePaintRef.current = true;

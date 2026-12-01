@@ -34,6 +34,15 @@ options, the theme, breadcrumbs, the status bar and the language server hook.
   estimated height and then follows a `ResizeObserver`.
 - The editor host stays `visibility: hidden` until the first diff has rendered. Until the diff is
   computed, Monaco shows the whole new file unfolded.
+- Viewed checkboxes, like GitHub's, sit on the Changes tree rows, the Changes document headers
+  and the editor diff toolbar (`git/use-viewed-files.ts`). A mark stores a hash of the file's
+  hunk text, not a flag: when the diff differs the file is no longer viewed and shows as changed
+  since viewed, and a diff that changes back is viewed again. Line numbers are left out of the
+  hash, so an edit elsewhere that only moves a hunk keeps the mark. Marks live in the review
+  draft's scope (workspace, comparison, whitespace) on this device. The Changes document collapses
+  viewed files and expands files that changed since; the canvas headers leave room at their
+  trailing edge for the checkbox (`viewedHeaderInset`). Next unviewed in the editor diff follows
+  the Changes tree's order.
 - Add Comment and Add to Chat (Cmd/Ctrl+L) lead the context menu. There are no comment buttons in
   the gutter and no popup over a selection: they covered the code. The glyph margin stays on,
   empty: in the inline view it is the gap between the old and the new line numbers.

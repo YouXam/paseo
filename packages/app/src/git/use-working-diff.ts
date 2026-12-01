@@ -14,6 +14,7 @@ import { diffEntryHeaders } from "./diff-snapshot";
 import { useCheckoutDiffQuery } from "@/git/use-diff-query";
 import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { useWorkingDiffComparison } from "@/git/working-diff-comparison";
+import { useViewedFiles } from "./use-viewed-files";
 
 interface UseWorkingDiffOptions {
   serverId: string;
@@ -100,6 +101,12 @@ export function useWorkingDiff({
     baseRef,
   });
 
+  const viewedFiles = useViewedFiles({
+    scope: reviewDraftKey,
+    files,
+    ready: diffSettled({ enabled, isGit, isDiffLoading, diffPayloadError, diffTooLarge }),
+  });
+
   const reviewFeedback = useReviewFeedback({
     serverId,
     workspaceId,
@@ -127,7 +134,25 @@ export function useWorkingDiff({
     reviewActions,
     reviewAttachment,
     reviewFeedback,
+    viewedFiles,
   };
+}
+
+/** The diff is loaded and lists every changed file. */
+function diffSettled(input: {
+  enabled: boolean;
+  isGit: boolean;
+  isDiffLoading: boolean;
+  diffPayloadError: unknown;
+  diffTooLarge: boolean;
+}): boolean {
+  return (
+    input.enabled &&
+    input.isGit &&
+    !input.isDiffLoading &&
+    !input.diffPayloadError &&
+    !input.diffTooLarge
+  );
 }
 
 export function usePublishWorkingDiffAttachment({

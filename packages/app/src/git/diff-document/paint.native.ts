@@ -89,6 +89,8 @@ export function recordNativeHeaderPicture(input: {
   viewportWidth: number;
   textLayout: NativeHeaderTextLayout;
   paints: NativePaints;
+  /** Room left at the trailing edge for the Viewed toggle. */
+  trailingInset: number;
 }): SkPicture {
   const recorder = Skia.PictureRecorder();
   const canvas = recorder.beginRecording(
@@ -98,7 +100,8 @@ export function recordNativeHeaderPicture(input: {
     Skia.XYWHRect(0, DIFF_FILE_HEADER_HEIGHT - 1, input.viewportWidth, 1),
     input.paints.headerBorder,
   );
-  const iconX = input.viewportWidth - DIFF_FILE_HEADER_RIGHT - DIFF_FILE_HEADER_ICON_SIZE;
+  const iconX =
+    input.viewportWidth - DIFF_FILE_HEADER_RIGHT - input.trailingInset - DIFF_FILE_HEADER_ICON_SIZE;
   const additions = `+${formatDiffCount(input.file.file.additions)}`;
   const deletions = `-${formatDiffCount(input.file.file.deletions)}`;
   const additionsText = shapeNativeHeaderText({

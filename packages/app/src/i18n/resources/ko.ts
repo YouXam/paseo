@@ -1054,6 +1054,9 @@ export const ko: TranslationResources = {
         unified: "통합 diff",
         split: "나란히 보기 diff",
         switchToUnified: "통합 diff로 전환",
+        viewed: "검토함",
+        changedSinceViewed: "검토 후 변경됨",
+        viewedProgress: "{{viewed}}/{{total}} 검토함",
         switchToSplit: "나란히 보기 diff로 전환",
         options: "Diff 옵션",
         inlineDiff: "인라인 Diff",
@@ -2289,6 +2292,7 @@ export const ko: TranslationResources = {
     fileDiff: {
       webOnly: "편집기 diff 보기는 웹에서만 사용할 수 있습니다.",
       openChanges: "변경 사항에서 열기",
+      nextUnviewed: "검토하지 않은 다음 파일",
       tabSubtitle: "작업 트리",
       commit: "커밋 {{sha}}",
       uncommitted: "커밋되지 않은 변경 사항",

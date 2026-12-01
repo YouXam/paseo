@@ -212,3 +212,10 @@ export function collectDirPaths(root: DiffTreeDirNode): string[] {
   walk(root);
   return paths;
 }
+
+/** The changed files in the order the Changes tree lists them. */
+export function diffTreeFileOrder(files: DiffFileHeader[]): string[] {
+  return flattenDiffTree(compressSingleChildChains(buildDiffTree(files)), new Set()).flatMap(
+    (row) => (row.kind === "file" ? [row.file.path] : []),
+  );
+}

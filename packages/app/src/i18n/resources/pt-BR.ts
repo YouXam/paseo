@@ -1071,6 +1071,9 @@ export const ptBR: TranslationResources = {
         unified: "Diff unificado",
         split: "Diff lado a lado",
         switchToUnified: "Alternar para diff unificado",
+        viewed: "Revisado",
+        changedSinceViewed: "Alterado desde a revisão",
+        viewedProgress: "{{viewed}}/{{total}} revisados",
         switchToSplit: "Alternar para diff lado a lado",
         options: "Opções do diff",
         inlineDiff: "Diff embutido",
@@ -2317,6 +2320,7 @@ export const ptBR: TranslationResources = {
     fileDiff: {
       webOnly: "A visualização de diff do editor está disponível na web.",
       openChanges: "Abrir em Alterações",
+      nextUnviewed: "Próximo arquivo não revisado",
       tabSubtitle: "Árvore de trabalho",
       commit: "Commit {{sha}}",
       uncommitted: "Alterações não commitadas",

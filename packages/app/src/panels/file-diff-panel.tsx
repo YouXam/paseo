@@ -28,8 +28,14 @@ function useFileDiffPanelDescriptor(target: WorkspaceFileDiffTabTarget) {
 
 function FileDiffPanel() {
   const { t } = useTranslation();
-  const { serverId, workspaceId, target, openFileInWorkspace, openPreferredTarget } =
-    usePaneContext();
+  const {
+    serverId,
+    workspaceId,
+    target,
+    openFileInWorkspace,
+    openPreferredTarget,
+    retargetCurrentTab,
+  } = usePaneContext();
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
   invariant(target.kind === "file_diff", "FileDiffPanel requires file_diff target");
   const path = target.path;
@@ -52,6 +58,10 @@ function FileDiffPanel() {
       ),
     [openPreferredTarget, path, sha],
   );
+  const openFileDiff = useCallback(
+    (filePath: string) => retargetCurrentTab({ kind: "file_diff", path: filePath }),
+    [retargetCurrentTab],
+  );
   if (!cwd) {
     return (
       <View style={CENTERED_STYLE}>
@@ -67,6 +77,7 @@ function FileDiffPanel() {
       target={target}
       onOpenFile={openFile}
       onOpenChanges={openChanges}
+      onOpenFileDiff={openFileDiff}
     />
   );
 }

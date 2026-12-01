@@ -10,4 +10,6 @@ export interface FileDiffViewProps {
   onOpenFile(path: string, line?: number): void;
   /** Opens Paseo's Changes view at this file. */
   onOpenChanges(): void;
+  /** Shows another changed file's diff in this tab. */
+  onOpenFileDiff(path: string): void;
 }

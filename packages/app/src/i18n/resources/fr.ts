@@ -1073,6 +1073,9 @@ export const fr: TranslationResources = {
         unified: "Diff unifié",
         split: "Diff côte à côte",
         switchToUnified: "Passer au diff unifié",
+        viewed: "Consulté",
+        changedSinceViewed: "Modifié depuis la consultation",
+        viewedProgress: "{{viewed}}/{{total}} consultés",
         switchToSplit: "Passer au diff côte à côte",
         options: "Options du diff",
         inlineDiff: "Diff en ligne",
@@ -2331,6 +2334,7 @@ export const fr: TranslationResources = {
     fileDiff: {
       webOnly: "La vue diff de l’éditeur est disponible sur le web.",
       openChanges: "Ouvrir dans Modifications",
+      nextUnviewed: "Fichier non consulté suivant",
       tabSubtitle: "Arbre de travail",
       commit: "Commit {{sha}}",
       uncommitted: "Modifications non commitées",

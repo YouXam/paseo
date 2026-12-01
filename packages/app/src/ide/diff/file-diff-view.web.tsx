@@ -2,7 +2,14 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ChevronDown, ChevronUp, Columns2, Ellipsis, FileSymlink } from "lucide-react-native";
+import {
+  ChevronDown,
+  ChevronsDown,
+  ChevronUp,
+  Columns2,
+  Ellipsis,
+  FileSymlink,
+} from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -21,7 +28,11 @@ import {
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { useToast } from "@/contexts/toast-context";
 import type { FileEditorModel, FileEditorSnapshot } from "@/file-panels/source/editor/model";
+import { diffTreeFileOrder } from "@/git/diff-tree";
+import type { ViewedFiles } from "@/git/use-viewed-files";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
+import { nextUnviewedPath } from "@/git/viewed-files";
+import { ViewedToggle, viewedToggleState, type ViewedToggleState } from "@/git/viewed-toggle";
 import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
 import { Breadcrumbs, EditorStatusBar, useBreadcrumbSymbols } from "@/ide/editor/chrome.web";
@@ -49,6 +60,7 @@ const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedColumns = withUnistyles(Columns2);
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedOpenFile = withUnistyles(FileSymlink);
+const ThemedNextFile = withUnistyles(ChevronsDown);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -185,6 +197,8 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         onToggleLayout={toggleLayout}
         onOpenFile={openFile}
         onOpenChanges={onOpenChanges}
+        viewed={review.viewed}
+        onOpenFileDiff={props.onOpenFileDiff}
       />
       {sources.buffer && sources.bufferSnapshot?.status === "conflict" ? (
         <ConflictBanner buffer={sources.buffer} snapshot={sources.bufferSnapshot} />
@@ -336,7 +350,27 @@ function useDiffReviewAndChat(input: {
       workspaceId={workspaceId}
     />
   ) : null;
-  return { zones, feedback };
+  const viewed = useFileViewed({
+    viewedFiles: reviewable ? working.viewedFiles : null,
+    files: working.files,
+    path,
+  });
+  return { zones, feedback, viewed };
+}
+
+/** The file's Viewed checkbox and the next file nobody marked viewed, in the Changes tree order. */
+function useFileViewed(input: {
+  viewedFiles: ViewedFiles | null;
+  files: ReturnType<typeof useWorkingDiff>["files"];
+  path: string;
+}) {
+  const { viewedFiles, files, path } = input;
+  const order = useMemo(() => diffTreeFileOrder(files), [files]);
+  const setViewed = viewedFiles?.setViewed;
+  const state = viewedFiles?.ready ? viewedToggleState(viewedFiles, path) : null;
+  const toggle = useCallback(() => setViewed?.(path, state !== "viewed"), [path, setViewed, state]);
+  const next = viewedFiles?.ready ? nextUnviewedPath(order, path, viewedFiles.viewed) : null;
+  return state ? { state, toggle, next } : null;
 }
 
 /**
@@ -440,6 +474,9 @@ interface DiffToolbarProps {
   onToggleLayout(): void;
   onOpenFile(): void;
   onOpenChanges(): void;
+  /** The file's Viewed checkbox, in the working comparisons. */
+  viewed: { state: ViewedToggleState; toggle(): void; next: string | null } | null;
+  onOpenFileDiff(path: string): void;
 }
 
 /** VS Code's editor title: breadcrumbs on the left, the diff editor's actions on the right. */
@@ -466,6 +503,14 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
         {props.comparison}
       </Text>
       <ToolbarControls>
+        {props.viewed ? (
+          <ViewedControls
+            path={path}
+            viewed={props.viewed}
+            onOpenFileDiff={props.onOpenFileDiff}
+            iconSize={iconSize}
+          />
+        ) : null}
         <ToolbarButton
           label={t("panels.fileDiff.previousChange")}
           shortcut={PREVIOUS_SHORTCUT}
@@ -543,6 +588,43 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
     </PaneContentToolbar>
   );
 });
+
+function ViewedControls({
+  path,
+  viewed,
+  onOpenFileDiff,
+  iconSize,
+}: {
+  path: string;
+  viewed: NonNullable<DiffToolbarProps["viewed"]>;
+  onOpenFileDiff(path: string): void;
+  iconSize: number;
+}) {
+  const { t } = useTranslation();
+  const { next, toggle } = viewed;
+  const openNext = useCallback(() => {
+    if (next) onOpenFileDiff(next);
+  }, [next, onOpenFileDiff]);
+  return (
+    <>
+      <ViewedToggle
+        path={path}
+        state={viewed.state}
+        onToggle={toggle}
+        labelled
+        testID="file-diff-viewed"
+      />
+      <ToolbarButton
+        label={t("panels.fileDiff.nextUnviewed")}
+        disabled={!next}
+        testID="file-diff-next-unviewed"
+        onPress={openNext}
+      >
+        <ThemedNextFile size={iconSize} uniProps={extraMutedIconColorMapping} />
+      </ToolbarButton>
+    </>
+  );
+}
 
 const PREVIOUS_SHORTCUT = [["Shift", "F7"]];
 const NEXT_SHORTCUT = [["F7"]];

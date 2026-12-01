@@ -1066,6 +1066,9 @@ export const ru: TranslationResources = {
         unified: "Унифицированный дифф",
         split: "Параллельный дифф",
         switchToUnified: "Переключиться на унифицированный дифф",
+        viewed: "Просмотрено",
+        changedSinceViewed: "Изменён после просмотра",
+        viewedProgress: "Просмотрено {{viewed}}/{{total}}",
         switchToSplit: "Переключиться на параллельный дифф",
         options: "Параметры диффа",
         inlineDiff: "Встроенный дифф",
@@ -2318,6 +2321,7 @@ export const ru: TranslationResources = {
     fileDiff: {
       webOnly: "Просмотр различий в редакторе доступен в веб-версии.",
       openChanges: "Открыть в «Изменениях»",
+      nextUnviewed: "Следующий непросмотренный файл",
       tabSubtitle: "Рабочее дерево",
       commit: "Коммит {{sha}}",
       uncommitted: "Незакоммиченные изменения",

@@ -1081,6 +1081,9 @@ export const es: TranslationResources = {
         unified: "Diferencia unificada",
         split: "Diferencia de lado a lado",
         switchToUnified: "Cambiar a diferencia unificada",
+        viewed: "Revisado",
+        changedSinceViewed: "Cambió desde la revisión",
+        viewedProgress: "{{viewed}}/{{total}} revisados",
         switchToSplit: "Cambiar a diferencia lado a lado",
         options: "Opciones de diferencia",
         inlineDiff: "Diferencia integrada",
@@ -2333,6 +2336,7 @@ export const es: TranslationResources = {
     fileDiff: {
       webOnly: "La vista de diferencias del editor está disponible en la web.",
       openChanges: "Abrir en Cambios",
+      nextUnviewed: "Siguiente archivo sin revisar",
       tabSubtitle: "Árbol de trabajo",
       commit: "Commit {{sha}}",
       uncommitted: "Cambios sin confirmar",

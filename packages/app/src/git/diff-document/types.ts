@@ -31,6 +31,12 @@ export interface WorkingDiffMode {
   onDownload?: (path: string) => void;
   onDuplicate?: (path: string) => void;
   onRevert?: (path: string, oldPath?: string) => void;
+  /** The Viewed checkboxes of the file headers. */
+  viewed?: {
+    viewed: ReadonlySet<string>;
+    changed: ReadonlySet<string>;
+    onToggle: (path: string) => void;
+  };
 }
 
 export type DiffDocumentProps = DiffDocumentBaseProps &

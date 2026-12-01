@@ -47,6 +47,8 @@ export interface PaintWebViewportInput {
   horizontalOffsets: ReadonlyMap<string, number>;
   selection: DiffSelection | null;
   activeHeaderPath: string | null;
+  /** Room left at the headers' trailing edge for the Viewed toggle. */
+  headerTrailingInset?: number;
   devicePixelRatio: number;
   paintTop?: number;
   paintHeight?: number;
@@ -115,6 +117,7 @@ export function paintWebViewport(input: PaintWebViewportInput): void {
       viewportWidth: input.viewportWidth,
       y: file.top - input.scrollTop,
       activePath: input.activeHeaderPath,
+      trailingInset: input.headerTrailingInset,
     });
   }
 
@@ -130,6 +133,7 @@ export function paintWebFileHeader(input: {
   viewportWidth: number;
   y: number;
   activePath: string | null;
+  trailingInset?: number;
 }): void {
   const { context, file, palette, typography, viewportWidth, y } = input;
   context.fillStyle =
@@ -138,7 +142,11 @@ export function paintWebFileHeader(input: {
   context.fillStyle = palette.headerBorder;
   context.fillRect(0, y + DIFF_FILE_HEADER_HEIGHT - 1, viewportWidth, 1);
 
-  const iconX = viewportWidth - DIFF_FILE_HEADER_RIGHT - DIFF_FILE_HEADER_ICON_SIZE;
+  const iconX =
+    viewportWidth -
+    DIFF_FILE_HEADER_RIGHT -
+    (input.trailingInset ?? 0) -
+    DIFF_FILE_HEADER_ICON_SIZE;
   const statLabels = [
     `+${formatDiffCount(file.file.additions)}`,
     `-${formatDiffCount(file.file.deletions)}`,
