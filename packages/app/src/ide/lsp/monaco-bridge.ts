@@ -8,8 +8,11 @@ import {
   type LspRange,
 } from "./connection";
 
-/** Which connection serves each attached model, by its normalized URI. */
-const attached = new Map<string, LspConnection>();
+/**
+ * Which connection serves each attached model, by its normalized URI, and how many editors attached
+ * it: a file open in its diff and in its own tab shares one model.
+ */
+const attached = new Map<string, { connection: LspConnection; references: number }>();
 const registered = new WeakSet<object>();
 
 /** What happens when a navigation leaves the editor, such as Go to Definition in another file. */
@@ -17,7 +20,7 @@ type OpenLocation = (uri: string, range: LspRange | null) => boolean;
 const openers = new Map<string, OpenLocation>();
 
 function connectionFor(model: Monaco.editor.ITextModel): LspConnection | null {
-  const connection = attached.get(normalizeUri(model.uri.toString()));
+  const connection = attached.get(normalizeUri(model.uri.toString()))?.connection;
   return connection && connection.getState().status === "ready" ? connection : null;
 }
 
@@ -545,7 +548,9 @@ export function attachModel(
   languageId: string,
 ): () => void {
   const uri = normalizeUri(model.uri.toString());
-  attached.set(uri, connection);
+  const entry = attached.get(uri);
+  if (entry?.connection === connection) entry.references += 1;
+  else attached.set(uri, { connection, references: 1 });
   connection.openDocument(uri, languageId, model.getValue());
   const changes = model.onDidChangeContent(() => connection.updateDocument(uri, model.getValue()));
   const stopDiagnostics = connection.onDiagnostics(uri, (diagnostics) => {
@@ -560,8 +565,10 @@ export function attachModel(
     changes.dispose();
     stopDiagnostics();
     connection.closeDocument(uri);
-    if (attached.get(uri) === connection) attached.delete(uri);
-    if (!model.isDisposed()) monaco.editor.setModelMarkers(model, "lsp", []);
+    const current = attached.get(uri);
+    if (current?.connection === connection && --current.references === 0) attached.delete(uri);
+    // Another editor on the model still shows the server's diagnostics.
+    if (!model.isDisposed() && !attached.has(uri)) monaco.editor.setModelMarkers(model, "lsp", []);
   };
 }
 

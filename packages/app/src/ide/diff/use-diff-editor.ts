@@ -1,42 +1,21 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { FileEditorModel } from "@/file-panels/source/editor/model";
-import { acquireLspConnection, type LspConnection, type LspState } from "@/ide/lsp/connection";
-import { attachModel, registerLocationOpener, registerLspProviders } from "@/ide/lsp/monaco-bridge";
-import { loadMonaco } from "@/ide/monaco/load";
+import type { EditorCursor as BaseEditorCursor } from "@/ide/editor/chrome.web";
+import {
+  EDITOR_OPTIONS,
+  EDITOR_THEME_NAME,
+  SEMANTIC_HIGHLIGHTING,
+  followEdits,
+  fontOptions,
+  useEditorTheme,
+} from "@/ide/editor/monaco-editor";
 import { acquireModel, setModelText } from "@/ide/monaco/models";
 import { registerSemanticHighlighting } from "@/ide/monaco/semantic-provider";
-import { monacoTheme, type EditorAppearance } from "@/ide/monaco/theme";
+import type { EditorAppearance } from "@/ide/monaco/theme";
 import type { Monaco, MonacoApi } from "@/ide/monaco/types";
-import { WORKTREE, type IdeDiffSides, type IdePlugin } from "@/ide/plugin";
+import { WORKTREE, type IdeDiffSides } from "@/ide/plugin";
 
-const THEME_NAME = "paseo";
 const SHOW_DIFF_TIMEOUT_MS = 1500;
-/** Languages the `paseo-ide` plugin runs a language server for. */
-const LSP_LANGUAGES = new Set(["python"]);
-
-export function useMonaco(language: string) {
-  const [state, setState] = useState<{ monaco: MonacoApi | null; error: string | null }>({
-    monaco: null,
-    error: null,
-  });
-  useEffect(() => {
-    let active = true;
-    loadMonaco(language).then(
-      (monaco) => {
-        if (active) setState({ monaco, error: null });
-        return undefined;
-      },
-      (error: unknown) => {
-        if (active)
-          setState({ monaco: null, error: error instanceof Error ? error.message : String(error) });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [language]);
-  return state;
-}
 
 export interface DiffEditorOptions {
   layout: "unified" | "split";
@@ -48,46 +27,19 @@ export interface DiffEditorOptions {
   editable: boolean;
 }
 
-export interface EditorCursor {
-  line: number;
-  column: number;
-  /** Characters selected, 0 without a selection. */
-  selected: number;
+export interface EditorCursor extends BaseEditorCursor {
   /** The editor holding the cursor: the new side, or the old side in the split view. */
   side: "old" | "new";
 }
 
-/** Editor options shared by both sides, set to VS Code's defaults where Monaco's differ. */
-const EDITOR_OPTIONS: Monaco.editor.IEditorOptions = {
-  automaticLayout: true,
-  minimap: { enabled: false },
-  scrollBeyondLastLine: false,
-  fontLigatures: false,
-  smoothScrolling: true,
-  padding: { top: 6, bottom: 6 },
-  fixedOverflowWidgets: true,
+/** The shared options, with the diff's gutter. */
+const DIFF_EDITOR_OPTIONS: Monaco.editor.IEditorOptions = {
+  ...EDITOR_OPTIONS,
   // Kept empty. In the inline view the old side's line numbers sit just left of the new side's
   // gutter; this margin is the gap between the two columns, as in VS Code.
   glyphMargin: true,
   // A gap between the +/- signs and the code.
   lineDecorationsWidth: 20,
-  lineNumbersMinChars: 3,
-  folding: true,
-  showFoldingControls: "mouseover",
-  renderLineHighlight: "line",
-  renderWhitespace: "selection",
-  stickyScroll: { enabled: true, defaultModel: "outlineModel", maxLineCount: 5 },
-  bracketPairColorization: { enabled: true },
-  guides: { indentation: true, bracketPairs: false },
-  scrollbar: {
-    verticalScrollbarSize: 10,
-    horizontalScrollbarSize: 10,
-    useShadows: false,
-  },
-  overviewRulerBorder: false,
-  mouseWheelZoom: false,
-  contextmenu: true,
-  links: true,
 };
 
 /** VS Code's diff editor, the way VS Code opens a changed file from Source Control. */
@@ -105,19 +57,15 @@ export function useDiffEditor(
     side: "new",
   });
 
-  useEffect(() => {
-    if (!monaco) return;
-    monaco.editor.defineTheme(THEME_NAME, monacoTheme(appearance));
-    monaco.editor.setTheme(THEME_NAME);
-  }, [appearance, monaco]);
+  useEditorTheme(monaco, appearance);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!monaco || !host) return;
     registerSemanticHighlighting(monaco);
     const created = monaco.editor.createDiffEditor(host, {
-      ...EDITOR_OPTIONS,
-      theme: THEME_NAME,
+      ...DIFF_EDITOR_OPTIONS,
+      theme: EDITOR_THEME_NAME,
       renderSideBySide: false,
       useInlineViewWhenSpaceIsLimited: true,
       renderSideBySideInlineBreakpoint: 700,
@@ -140,7 +88,7 @@ export function useDiffEditor(
       experimental: { showMoves: true, showEmptyDecorations: true },
       // A global option: only the standalone constructors pass it to the configuration service,
       // which the semantic tokens feature reads (the inner editors' updateOptions do not).
-      ...({ "semanticHighlighting.enabled": true } as object),
+      ...SEMANTIC_HIGHLIGHTING,
     });
     setEditor(created);
     const follow = (side: "old" | "new", target: Monaco.editor.ICodeEditor) =>
@@ -169,13 +117,7 @@ export function useDiffEditor(
   useEffect(() => {
     if (!editor) return;
     const wordWrap = options.wrapLines ? "on" : "off";
-    const shared = {
-      fontFamily: options.fontFamily,
-      fontSize: options.fontSize,
-      // VS Code's default line height for its default 14px font is 19px.
-      lineHeight: Math.round(options.fontSize * 1.4),
-      wordWrap,
-    } as const;
+    const shared = { ...fontOptions(options), wordWrap } as const;
     editor.updateOptions({
       renderSideBySide: options.layout === "split",
       ignoreTrimWhitespace: options.hideWhitespace,
@@ -292,12 +234,9 @@ export function useEditorActions(input: {
 }) {
   const { monaco, editor, models, buffer, labels } = input;
   useEffect(() => {
-    if (!areLive(models) || !buffer) return;
-    const listener = models.modified.onDidChangeContent(() =>
-      buffer.edit(models.modified.getValue()),
-    );
-    return () => listener.dispose();
-  }, [buffer, models]);
+    if (!editor || !areLive(models) || !buffer) return;
+    return followEdits(models.modified, editor.getModifiedEditor(), buffer);
+  }, [buffer, editor, models]);
 
   useEffect(() => {
     if (!monaco || !editor) return;
@@ -329,57 +268,4 @@ export function useEditorActions(input: {
       for (const action of actions) action.dispose();
     };
   }, [buffer, editor, labels, monaco]);
-}
-
-const subscribeNothing = () => () => {};
-const noLspState = (): LspState | null => null;
-
-/** Completions, hovers, definitions and diagnostics from the project's language server. */
-export function useDiffLanguageServer(input: {
-  serverId: string;
-  cwd: string;
-  plugin: IdePlugin | null;
-  monaco: MonacoApi | null;
-  models: DiffModels | null;
-  language: string;
-  editable: boolean;
-  root: string | null;
-  onOpenFile(path: string, line?: number): void;
-}): LspState | null {
-  const { serverId, cwd, plugin, monaco, models, editable, root, onOpenFile } = input;
-  const language = LSP_LANGUAGES.has(input.language) ? (input.language as "python") : null;
-  const [connection, setConnection] = useState<LspConnection | null>(null);
-
-  useEffect(() => {
-    if (!plugin || !monaco || !language || !editable) return;
-    registerLspProviders(monaco, language);
-    const handle = acquireLspConnection({ serverId, cwd, language, plugin });
-    setConnection(handle.connection);
-    return () => {
-      setConnection(null);
-      handle.release();
-    };
-  }, [cwd, editable, language, monaco, plugin, serverId]);
-
-  useEffect(() => {
-    if (!monaco || !connection || !areLive(models) || !language) return;
-    return attachModel(monaco, models.modified, connection, language);
-  }, [connection, language, models, monaco]);
-
-  useEffect(() => {
-    if (!root) return;
-    const prefix = `${root.replace(/\/$/, "")}/`;
-    return registerLocationOpener(root, (uri, range) => {
-      const path = decodeURIComponent(new URL(uri).pathname);
-      if (!path.startsWith(prefix)) return false;
-      onOpenFile(path.slice(prefix.length), range ? range.start.line + 1 : undefined);
-      return true;
-    });
-  }, [onOpenFile, root]);
-
-  return useSyncExternalStore(
-    connection?.subscribe ?? subscribeNothing,
-    connection?.getState ?? noLspState,
-    connection?.getState ?? noLspState,
-  );
 }

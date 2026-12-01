@@ -5,31 +5,32 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
-  type ComponentType,
-  type ReactNode,
 } from "react";
-import {
-  useFileText,
-  type PluginFilePanelProps,
-  type PluginFilePanelParams,
-} from "@getpaseo/plugin/client";
+import { useFileText } from "@getpaseo/plugin/client";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { RetainedPanel } from "@/components/retained-panel";
 import { Button } from "@/components/ui/button";
 import { isWeb } from "@/constants/platform";
 import { useAppSettings } from "@/hooks/use-settings";
-import { confirmDialog } from "@/utils/confirm-dialog";
 import { formatFileSize } from "@/utils/format-file-size";
 import type { Theme } from "@/styles/theme";
 import { FilePanelLoading } from "../loading";
-import type { FileConflictAlertState } from "./conflict-alert";
-import { FileEditorModel, getFileConflictCallout } from "./editor/model";
+import { FileEditorModel } from "./editor/model";
 import { FileEditorView } from "./editor/view";
 import { selectSourcePresentation } from "./readonly/presentation";
 import { FileSourceView } from "./readonly/view";
-import { TextFileToolbar, type TextFileView } from "./toolbar";
+import { IdeTextFile } from "./ide-text-file";
+import {
+  RetainedPreview,
+  RetainedView,
+  useTextFileView,
+  type TextFilePanelProps,
+} from "./retained";
+import { TextFileToolbar } from "./toolbar";
+import { useFileConflict } from "./use-file-conflict";
+
+export type { TextFilePreviewProps } from "./retained";
 
 // CodeMirror and native source rendering consume appearance as props. Subscribe at the
 // rendering leaf so theme updates reconfigure it without replacing the editor/model.
@@ -53,19 +54,6 @@ const ThemedFileSourceView = withUnistyles(FileSourceView, sourceAppearance);
 /** The daemon refuses to write larger files. */
 const MAX_EDITABLE_BYTES = 1024 * 1024;
 
-/** A rendered view of the file's text: the panel's Preview, shown instead of its source. */
-export interface TextFilePreviewProps {
-  text: string;
-  params: PluginFilePanelProps["params"];
-  workspaceId: string;
-  host: PluginFilePanelProps["host"];
-}
-
-type TextFilePanelProps = PluginFilePanelProps & {
-  /** The panel's Preview; with one, the toolbar switches between Preview and Source. */
-  preview?: ComponentType<TextFilePreviewProps>;
-};
-
 /**
  * What the Markdown, HTML and Source panels share: a toolbar over the file's Source view and, when
  * the panel passes one, its Preview. Both views show the one read of the file and, while editing, the one editor buffer, so switching
@@ -78,26 +66,18 @@ export function TextFilePanel(props: TextFilePanelProps) {
   const size = props.file.size;
   const presentation = selectSourcePresentation({ size, platform: isWeb ? "web" : "native" });
   if (presentation === "unsupported") return <TooLargeTextFile size={size} />;
-  if (isWeb && size <= MAX_EDITABLE_BYTES) return <EditableTextFile {...props} />;
+  if (isWeb && size <= MAX_EDITABLE_BYTES) return <WebEditableTextFile {...props} />;
   return <ReadonlyTextFile {...props} presentation={presentation} />;
 }
 
 /**
- * The view a panel with a preview shows. It opens on Preview, and on Source for a line target;
- * each later line target switches to Source again.
+ * On web, files open in the IDE editor (Monaco, with the project's language server). Vim
+ * keybindings keep the CodeMirror editor: Paseo's Monaco has no vim mode.
  */
-function useTextFileView(
-  params: PluginFilePanelParams,
-  revision: number,
-): [TextFileView, (view: TextFileView) => void] {
-  const lineTarget = params.lineStart ? revision : null;
-  const [view, setView] = useState<TextFileView>(lineTarget === null ? "preview" : "source");
-  const [shownLineTarget, setShownLineTarget] = useState(lineTarget);
-  if (lineTarget !== null && lineTarget !== shownLineTarget) {
-    setShownLineTarget(lineTarget);
-    setView("source");
-  }
-  return [view, setView];
+function WebEditableTextFile(props: TextFilePanelProps) {
+  const { settings } = useAppSettings();
+  if (settings.vimKeybindings) return <EditableTextFile {...props} />;
+  return <IdeTextFile {...props} fallback={EditableTextFile} />;
 }
 
 function TooLargeTextFile({ size }: { size: number }) {
@@ -191,22 +171,7 @@ function EditableTextFile({
     tab.setModified(snapshot.modified);
   }, [snapshot.modified, tab]);
 
-  const handleReload = useCallback(() => {
-    if (!snapshot.modified) {
-      void model.reload();
-      return;
-    }
-    void (async () => {
-      const confirmed = await confirmDialog({
-        title: t("panels.file.editor.reloadTitle"),
-        message: t("panels.file.editor.reloadMessage"),
-        confirmLabel: t("panels.file.editor.reload"),
-        destructive: true,
-      });
-      if (confirmed) void model.reload();
-    })();
-  }, [model, snapshot.modified, t]);
-  const handleOverwrite = useCallback(() => void model.overwrite(), [model]);
+  const conflict = useFileConflict(model, snapshot);
   const handleRetry = useCallback(() => void model.reload(), [model]);
   const editorLocation = useMemo(
     () => ({ path: params.path, lineStart: params.lineStart, lineEnd: params.lineEnd }),
@@ -225,17 +190,6 @@ function EditableTextFile({
     );
   }
 
-  const callout = getFileConflictCallout(snapshot);
-  let conflict: FileConflictAlertState | null = null;
-  if (callout?.kind === "deleted") conflict = { kind: "deleted" };
-  else if (callout) {
-    conflict = {
-      kind: "changed",
-      canOverwrite: callout.canOverwrite,
-      onReload: handleReload,
-      onOverwrite: handleOverwrite,
-    };
-  }
   const showPreview = Preview !== undefined && view === "preview";
   return (
     <View style={styles.container}>
@@ -274,43 +228,6 @@ function EditableTextFile({
   );
 }
 
-/**
- * A view of the panel that stays mounted, hidden, while the other view shows, so switching back
- * returns to the same scroll offset. It mounts the first time it shows.
- */
-function RetainedView({ active, children }: { active: boolean; children: ReactNode }) {
-  const [shown, setShown] = useState(active);
-  if (active && !shown) setShown(true);
-  if (!shown) return null;
-  return (
-    <RetainedPanel active={active} style={styles.view}>
-      {children}
-    </RetainedPanel>
-  );
-}
-
-/**
- * The Preview, retained like the Source. While hidden it keeps the text it last showed, so
- * editing in Source does not render the hidden Preview on every change.
- */
-function RetainedPreview({
-  active,
-  preview: Preview,
-  text,
-  params,
-  workspaceId,
-  host,
-}: TextFilePreviewProps & { active: boolean; preview: ComponentType<TextFilePreviewProps> }) {
-  const [shownText, setShownText] = useState(text);
-  if (active && shownText !== text) setShownText(text);
-  const previewText = active ? text : shownText;
-  const preview = useMemo(
-    () => <Preview text={previewText} params={params} workspaceId={workspaceId} host={host} />,
-    [Preview, previewText, params, workspaceId, host],
-  );
-  return <RetainedView active={active}>{preview}</RetainedView>;
-}
-
 /** The editor over the panel's buffer. Each mount shows Loading until the editor shows the text. */
 function SourceEditor(props: Omit<ComponentProps<typeof ThemedFileEditorView>, "onReady">) {
   const [ready, setReady] = useState(false);
@@ -325,7 +242,6 @@ function SourceEditor(props: Omit<ComponentProps<typeof ThemedFileEditorView>, "
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0 },
-  view: { minHeight: 0 },
   editor: { flex: 1, minHeight: 0 },
   centerState: {
     flex: 1,

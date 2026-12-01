@@ -1,11 +1,20 @@
-# Editor diff view
+# Editor diff view and file editor
 
-On web, a changed file opens in Monaco's diff editor (`file_diff` tab, `packages/app/src/ide/`):
-inline by default, side by side from the layout toggle, unchanged regions folded with VS Code's
-expanders, sticky scroll, find, and native selection and copy. When the new side is the working
-tree, the editor edits and autosaves that file and, for Python, talks to a language server.
-Native keeps the canvas Changes view (`git/diff-document`); the Changes tree and commit diffs open
-`file_diff` only on web.
+On web, files and changed files open in Monaco, the editor VS Code uses (`packages/app/src/ide/`).
+
+- A changed file opens in Monaco's diff editor (`file_diff` tab): inline by default, side by side
+  from the layout toggle, unchanged regions folded with VS Code's expanders, sticky scroll, find,
+  and native selection and copy. When the new side is the working tree, the editor edits and
+  autosaves that file. The Changes tree and commit diffs open `file_diff` only on web; native keeps
+  the canvas Changes view (`git/diff-document`).
+- A text file up to 1 MiB opens in the file editor (`file-panels/source/ide-text-file.web.tsx`),
+  with breadcrumbs, VS Code's status bar and the same autosaving `FileEditorModel` buffer as the
+  CodeMirror editor. Markdown and HTML keep Preview|Source. The CodeMirror editor still shows when
+  Vim keybindings are on, since Paseo's Monaco has no Vim mode, and when Monaco fails to load.
+  Native and larger files keep the read-only source view.
+
+Both talk to the project's language server for Python. `ide/editor/` holds what they share: editor
+options, the theme, breadcrumbs, the status bar and the language server hook.
 
 ## Tabs, review and chat
 
@@ -29,6 +38,16 @@ Native keeps the canvas Changes view (`git/diff-document`); the Changes tree and
   the gutter and no popup over a selection: they covered the code. The glyph margin stays on,
   empty: in the inline view it is the gap between the old and the new line numbers.
   Selections go to the chat as composer attachments.
+
+## Shared models
+
+One Monaco model per file URI, so a file open in its diff and in its own tab is one model, while
+each tab has its own buffer. Only the editor last focused on the model writes edits to its buffer
+(`followEdits`); otherwise both buffers save the same edit and the second write conflicts. The
+language server bridge counts attachments per model for the same reason.
+
+Smooth scrolling is off, as in VS Code. With it on, Find and Go to Definition stop scrolling short
+of the target line.
 
 ## Colours
 

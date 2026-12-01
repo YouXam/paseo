@@ -2,19 +2,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  CircleX,
-  Columns2,
-  Ellipsis,
-  FileSymlink,
-  TriangleAlert,
-} from "lucide-react-native";
+import { ChevronDown, ChevronUp, Columns2, Ellipsis, FileSymlink } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import { Button } from "@/components/ui/button";
-import { PressHighlight } from "@/components/ui/press-highlight";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   DropdownMenu,
@@ -29,58 +19,39 @@ import {
   paneContentToolbarIconSize,
 } from "@/components/ui/pane-content-toolbar";
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
-import { createMaterialFileIcon } from "@/components/material-file-icon";
 import { useToast } from "@/contexts/toast-context";
 import type { FileEditorModel, FileEditorSnapshot } from "@/file-panels/source/editor/model";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
 import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
-import type { LspState } from "@/ide/lsp/connection";
+import { Breadcrumbs, EditorStatusBar, useBreadcrumbSymbols } from "@/ide/editor/chrome.web";
+import { appearanceFromTheme, useLanguageServer, useMonaco } from "@/ide/editor/monaco-editor";
 import { languageForPath } from "@/ide/monaco/models";
-import { enclosingSymbols, type OutlineSymbol } from "@/ide/monaco/outline";
+import type { OutlineSymbol } from "@/ide/monaco/outline";
 import type { EditorAppearance } from "@/ide/monaco/theme";
 import type { Monaco, MonacoApi } from "@/ide/monaco/types";
 import { useIdePlugin, type IdeComparison, type IdeFileSide } from "@/ide/plugin";
 import { ReviewFeedbackAction } from "@/review";
-import type { Theme } from "@/styles/theme";
 import { selectedLines, useAddLinesToChat, type DiffSelection } from "./chat.web";
 import { buildReviewTargets, useMonacoReview, type DiffSide } from "./review.web";
 import type { FileDiffViewProps } from "./types";
 import {
   useDiffEditor,
-  useDiffLanguageServer,
   useDiffModels,
   useEditorActions,
-  useMonaco,
   type DiffEditorOptions,
   type DiffModels,
-  type EditorCursor,
 } from "./use-diff-editor";
 import { useDiffSources } from "./use-diff-sources";
 
 const ThemedChevronUp = withUnistyles(ChevronUp);
 const ThemedChevronDown = withUnistyles(ChevronDown);
-const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedColumns = withUnistyles(Columns2);
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedOpenFile = withUnistyles(FileSymlink);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
-const ThemedError = withUnistyles(CircleX);
-const ThemedWarning = withUnistyles(TriangleAlert);
 
 type Translate = ReturnType<typeof useTranslation>["t"];
-
-const appearanceFromTheme = (theme: Theme) => ({
-  appearance: {
-    colorScheme: theme.colorScheme,
-    background: theme.colors.surface0,
-    surface: theme.colors.surface1,
-    border: theme.colors.border,
-    accent: theme.colors.accentBright,
-    monoFont: theme.fontFamily.mono,
-    codeFontSize: theme.fontSize.code,
-  } satisfies EditorAppearance,
-});
 
 /**
  * One file's change in Monaco's diff editor, the way VS Code shows it: inline by default, side by
@@ -121,6 +92,8 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     oldText: sources.oldText,
     newText: sources.newText,
   });
+  const modifiedModel = sideModel(models, "new");
+  const modifiedEditor = useMemo(() => editor?.getModifiedEditor() ?? null, [editor]);
   const actionLabels = useMemo(
     () => ({
       save: t("panels.fileDiff.save"),
@@ -130,14 +103,14 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
     [t],
   );
   useEditorActions({ monaco, editor, models, buffer: sources.buffer, labels: actionLabels });
-  const lspState = useDiffLanguageServer({
+  const lspState = useLanguageServer({
     serverId,
     cwd,
     plugin,
     monaco,
-    models,
+    model: modifiedModel,
     language,
-    editable: sources.editable,
+    enabled: sources.editable,
     root: sources.data?.root ?? null,
     onOpenFile,
   });
@@ -180,7 +153,7 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
 
   const unavailable = describeUnavailable(t, { pluginMissing: !plugin, monacoError, sources });
   const loading = !unavailable && !shown;
-  const symbols = useBreadcrumbSymbols(models, cursor, target.path);
+  const symbols = useBreadcrumbSymbols(sideModel(models, cursor.side), cursor, target.path);
   const revealLine = useCallback(
     (line: number) => {
       const side =
@@ -241,17 +214,23 @@ function FileDiffViewBody(props: FileDiffViewProps & { appearance: EditorAppeara
         ) : null}
         {review.feedback}
       </View>
-      <DiffStatusBar
+      <EditorStatusBar
         monaco={monaco}
-        editor={editor}
-        models={models}
+        editor={modifiedEditor}
+        model={modifiedModel}
         cursor={cursor}
         language={language}
         lspState={lspState}
         saveState={sources.bufferSnapshot}
+        testIDPrefix="file-diff"
       />
     </View>
   );
+}
+
+function sideModel(models: DiffModels | null, side: "old" | "new") {
+  if (!models) return null;
+  return side === "new" ? models.modified : models.original;
 }
 
 /** Review comments, the floating Send review action, and selections to the chat, from the context menu. */
@@ -443,31 +422,6 @@ function useEditorOptions(input: {
   );
 }
 
-/** The classes and functions around the cursor, for the breadcrumbs; recomputed as it moves. */
-function useBreadcrumbSymbols(
-  models: DiffModels | null,
-  cursor: EditorCursor,
-  path: string,
-): OutlineSymbol[] {
-  const [symbols, setSymbols] = useState<OutlineSymbol[]>([]);
-  useEffect(() => {
-    if (!models) {
-      setSymbols([]);
-      return;
-    }
-    const model = cursor.side === "new" ? models.modified : models.original;
-    const timer = setTimeout(() => {
-      if (model.isDisposed()) return;
-      const line = Math.min(cursor.line, model.getLineCount());
-      const offset = model.getOffsetAt({ lineNumber: line, column: Math.max(1, cursor.column) });
-      // EndOfLinePreference.LF, so offsets match the text the parser sees.
-      setSymbols(enclosingSymbols(model.getValue(1), path, offset));
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [cursor.column, cursor.line, cursor.side, models, path]);
-  return symbols;
-}
-
 interface DiffToolbarProps {
   path: string;
   oldPath: string | null;
@@ -506,6 +460,7 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
         oldPath={props.oldPath}
         symbols={props.symbols}
         onRevealLine={props.onRevealLine}
+        testIDPrefix="file-diff"
       />
       <Text style={styles.comparison} numberOfLines={1} testID="file-diff-comparison">
         {props.comparison}
@@ -592,91 +547,6 @@ const DiffToolbar = memo(function DiffToolbar(props: DiffToolbarProps) {
 const PREVIOUS_SHORTCUT = [["Shift", "F7"]];
 const NEXT_SHORTCUT = [["F7"]];
 
-/** Material file icons carry their own colours; this only shows for unknown types. */
-const FILE_ICON_FALLBACK_COLOR = "#8b8b8b";
-
-/** VS Code's symbol icon colours: classes orange, functions purple, modules blue. */
-const SYMBOL_GLYPH: Record<OutlineSymbol["kind"], { glyph: string; color: string }> = {
-  class: { glyph: "◆", color: "#ee9d28" },
-  function: { glyph: "ƒ", color: "#b180d7" },
-  module: { glyph: "{}", color: "#75beff" },
-};
-
-function Breadcrumbs({
-  path,
-  oldPath,
-  symbols,
-  onRevealLine,
-}: {
-  path: string;
-  oldPath: string | null;
-  symbols: OutlineSymbol[];
-  onRevealLine(line: number): void;
-}) {
-  const segments = path.split("/");
-  const fileName = segments.pop() ?? path;
-  const FileIcon = useMemo(() => createMaterialFileIcon(fileName), [fileName]);
-  const renamedFrom = oldPath && oldPath !== path ? oldPath : null;
-  return (
-    <View style={styles.breadcrumbs} testID="file-diff-breadcrumbs">
-      {segments.map((segment, index) => (
-        <View key={segments.slice(0, index + 1).join("/")} style={styles.crumb}>
-          <Text style={styles.crumbText} numberOfLines={1}>
-            {segment}
-          </Text>
-          <ThemedChevronRight size={12} uniProps={extraMutedIconColorMapping} />
-        </View>
-      ))}
-      <View style={styles.crumb}>
-        <FileIcon size={14} color={FILE_ICON_FALLBACK_COLOR} />
-        <Text style={styles.crumbFile} numberOfLines={1}>
-          {fileName}
-        </Text>
-        {renamedFrom ? (
-          <Text style={styles.crumbText} numberOfLines={1}>
-            {`← ${renamedFrom}`}
-          </Text>
-        ) : null}
-      </View>
-      {symbols.map((symbol) => (
-        <BreadcrumbSymbol
-          key={`${symbol.line}:${symbol.name}`}
-          symbol={symbol}
-          onReveal={onRevealLine}
-        />
-      ))}
-    </View>
-  );
-}
-
-function BreadcrumbSymbol({
-  symbol,
-  onReveal,
-}: {
-  symbol: OutlineSymbol;
-  onReveal(line: number): void;
-}) {
-  const reveal = useCallback(() => onReveal(symbol.line), [onReveal, symbol.line]);
-  const glyph = SYMBOL_GLYPH[symbol.kind];
-  const glyphStyle = useMemo(() => [styles.symbolGlyph, { color: glyph.color }], [glyph.color]);
-  return (
-    <View style={styles.crumb}>
-      <ThemedChevronRight size={12} uniProps={extraMutedIconColorMapping} />
-      <PressHighlight
-        accessibilityRole="button"
-        style={styles.symbol}
-        onPress={reveal}
-        testID="file-diff-breadcrumb-symbol"
-      >
-        <Text style={glyphStyle}>{glyph.glyph}</Text>
-        <Text style={styles.crumbText} numberOfLines={1}>
-          {symbol.name}
-        </Text>
-      </PressHighlight>
-    </View>
-  );
-}
-
 function ConflictBanner({
   buffer,
   snapshot,
@@ -702,107 +572,6 @@ function ConflictBanner({
           {t("panels.fileDiff.overwrite")}
         </Button>
       ) : null}
-    </View>
-  );
-}
-
-/** Problems on the shown file, from the language server's markers. */
-function useProblemCounts(monaco: MonacoApi | null, models: DiffModels | null) {
-  const [counts, setCounts] = useState({ errors: 0, warnings: 0 });
-  useEffect(() => {
-    if (!monaco || !models) {
-      setCounts({ errors: 0, warnings: 0 });
-      return;
-    }
-    const uri = models.modified.uri;
-    const read = () => {
-      const markers = monaco.editor.getModelMarkers({ resource: uri });
-      setCounts({
-        errors: markers.filter((marker) => marker.severity === monaco.MarkerSeverity.Error).length,
-        warnings: markers.filter((marker) => marker.severity === monaco.MarkerSeverity.Warning)
-          .length,
-      });
-    };
-    read();
-    const listener = monaco.editor.onDidChangeMarkers((uris) => {
-      if (uris.some((changed) => changed.toString() === uri.toString())) read();
-    });
-    return () => listener.dispose();
-  }, [models, monaco]);
-  return counts;
-}
-
-/** VS Code's status bar for an editor: problems, position, indentation, encoding, EOL, language. */
-function DiffStatusBar({
-  monaco,
-  editor,
-  models,
-  cursor,
-  language,
-  lspState,
-  saveState,
-}: {
-  monaco: MonacoApi | null;
-  editor: Monaco.editor.IStandaloneDiffEditor | null;
-  models: DiffModels | null;
-  cursor: EditorCursor;
-  language: string;
-  lspState: LspState | null;
-  saveState: FileEditorSnapshot | null;
-}) {
-  const { t } = useTranslation();
-  const problems = useProblemCounts(monaco, models);
-  const model = models && !models.modified.isDisposed() ? models.modified : null;
-  const options = model?.getOptions() ?? null;
-  const eol = model?.getEOL() === "\r\n" ? "CRLF" : "LF";
-  const languageName =
-    monaco?.languages.getLanguages().find((entry) => entry.id === language)?.aliases?.[0] ??
-    language;
-  const nextProblem = useCallback(() => {
-    const modified = editor?.getModifiedEditor();
-    modified?.focus();
-    void modified?.getAction("editor.action.marker.next")?.run();
-  }, [editor]);
-  const selection =
-    cursor.selected > 0 ? ` ${t("panels.fileDiff.selected", { count: cursor.selected })}` : "";
-  return (
-    <View style={styles.statusBar} testID="file-diff-status">
-      {lspState ? (
-        <PressHighlight
-          accessibilityRole="button"
-          style={styles.statusItem}
-          onPress={nextProblem}
-          testID="file-diff-problems"
-        >
-          <ThemedError size={12} uniProps={mutedIconColorMapping} />
-          <Text style={styles.statusText}>{problems.errors}</Text>
-          <ThemedWarning size={12} uniProps={mutedIconColorMapping} />
-          <Text style={styles.statusText}>{problems.warnings}</Text>
-        </PressHighlight>
-      ) : null}
-      {lspState ? (
-        <Text style={styles.statusText} testID="file-diff-lsp-status">
-          {lspStatusLabel(t, lspState)}
-        </Text>
-      ) : null}
-      <View style={styles.statusSpacer} />
-      <Text style={styles.statusText} testID="file-diff-position">
-        {t("panels.fileDiff.cursor", { line: cursor.line, column: cursor.column })}
-        {selection}
-      </Text>
-      {options ? (
-        <Text style={styles.statusText}>
-          {options.insertSpaces
-            ? t("panels.fileDiff.spaces", { count: options.indentSize })
-            : t("panels.fileDiff.tabSize", { count: options.tabSize })}
-        </Text>
-      ) : null}
-      {model ? <Text style={styles.statusText}>UTF-8</Text> : null}
-      {model ? <Text style={styles.statusText}>{eol}</Text> : null}
-      <Text style={styles.statusText}>{languageName}</Text>
-      <Text style={styles.statusText} testID="file-diff-save-status">
-        {saveState ? saveStatusLabel(t, saveState) : t("panels.fileDiff.readOnly")}
-      </Text>
     </View>
   );
 }
@@ -845,34 +614,6 @@ function comparisonLabel(t: Translate, comparison: IdeComparison): string {
   return `${base} ↔ ${workingTree}`;
 }
 
-function lspStatusLabel(t: Translate, state: LspState): string {
-  switch (state.status) {
-    case "starting":
-      return t("panels.fileDiff.lspStarting");
-    case "ready":
-      return state.server.replace(/-langserver$/, "");
-    case "unavailable":
-      return t("panels.fileDiff.lspUnavailable");
-    case "failed":
-      return t("panels.fileDiff.lspFailed");
-  }
-}
-
-function saveStatusLabel(t: Translate, snapshot: FileEditorSnapshot): string {
-  switch (snapshot.status) {
-    case "dirty":
-      return t("panels.fileDiff.unsaved");
-    case "saving":
-      return t("panels.fileDiff.saving");
-    case "error":
-      return snapshot.error ?? t("panels.fileDiff.saveFailed");
-    case "conflict":
-      return t("panels.fileDiff.conflict");
-    default:
-      return t("panels.fileDiff.saved");
-  }
-}
-
 const HOST_STYLE = { position: "absolute", inset: 0 } as const;
 /** Laid out but not painted, so Monaco measures it while the first diff renders. */
 const HIDDEN_HOST_STYLE = { ...HOST_STYLE, visibility: "hidden" } as const;
@@ -886,19 +627,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[3],
     paddingRight: theme.spacing[2],
   },
-  breadcrumbs: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    overflow: "hidden",
-  },
-  crumb: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 },
-  crumbText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm, flexShrink: 1 },
-  crumbFile: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 1 },
-  symbol: { flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, flexShrink: 1 },
-  symbolGlyph: { fontSize: theme.fontSize.sm, fontWeight: "600" },
   comparison: {
     flexShrink: 0,
     maxWidth: 260,
@@ -934,16 +662,4 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     textAlign: "center",
   },
-  statusBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[3],
-    paddingHorizontal: theme.spacing[3],
-    height: 22,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-  },
-  statusItem: { flexDirection: "row", alignItems: "center", gap: 4 },
-  statusSpacer: { flex: 1 },
-  statusText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm - 1 },
 }));
