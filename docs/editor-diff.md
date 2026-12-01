@@ -16,6 +16,10 @@ On web, files and changed files open in Monaco, the editor VS Code uses (`packag
 Both talk to the project's language server for Python. `ide/editor/` holds what they share: editor
 options, the theme, breadcrumbs, the status bar and the language server hook.
 
+Both load on first use from their own chunk (`ide/lazy-editors.web.ts`). Cloudflare Workers, which
+serves the web app, refuses assets over 25 MiB, and the main bundle sits just under that; keep
+large web-only features out of it the same way.
+
 ## Tabs, review and chat
 
 - Single clicks in the Changes tree and commit diffs open a preview tab (italic title,
